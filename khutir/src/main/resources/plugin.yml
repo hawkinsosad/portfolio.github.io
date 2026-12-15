@@ -1,0 +1,15 @@
+name: Khutir
+version: '${project.version}'
+main: ua.khutir.KhutirPlugin
+api-version: '26.4'
+description: Хутір — механіки «ванілла+» для виживання з друзями
+authors: [hawkinsosad]
+commands:
+  khutir:
+    description: Адмін-команди плагіна Хутір
+    usage: /khutir <reload|give>
+    permission: khutir.admin
+permissions:
+  khutir.admin:
+    description: Доступ до /khutir
+    default: op

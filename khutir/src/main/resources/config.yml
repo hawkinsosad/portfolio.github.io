@@ -1,0 +1,93 @@
+# ═══════════════════════════════════════════════
+#  Хутір — налаштування
+#  Після змін: /khutir reload
+# ═══════════════════════════════════════════════
+
+horses:
+  # ── Сідельні сумки (скрині на коні) ──
+  saddlebags:
+    enabled: true
+    max-chests: 2          # скільки скринь можна повісити (1 скриня = 9 слотів)
+  # ── Шалкер на коні ──
+  shulker:
+    enabled: true
+  # Наскільки сповільнюється кінь, коли сумки/шалкер повністю заповнені (0.15 = −15%)
+  max-weight-slowdown: 0.15
+
+  # ── Підкови ──
+  horseshoes:
+    enabled: true
+    blocks-per-wear: 16    # кожні N блоків верхи — підкова втрачає 1 міцність
+    iron:
+      durability: 300
+      armor: 2             # + броня коню
+    gold:
+      durability: 150
+      jump-bonus: 0.15     # +15% сили стрибка
+      wear-multiplier: 2   # зношуються вдвічі швидше
+    diamond:
+      durability: 900
+      fall-damage-reduction: 0.5   # −50% шкоди коню від падіння
+    spiked:
+      durability: 300
+      surface-speed-bonus: 0.20    # +20% швидкості на снігу/льоду/піску/багнюці
+    netherite:
+      durability: 1500
+      lava-damage-reduction: 0.5   # лава шкодить удвічі менше, вогонь — не шкодить
+
+  # ── Стирання копит без підков ──
+  hoof-wear:
+    enabled: true
+    blocks-per-point: 8    # на твердих блоках кожні N блоків — копита −1%
+    max-slowdown: 0.15     # при 0% копит кінь повільніший на 15% (штраф починається з 50%)
+    regen-per-check: 2     # +% копит кожні 10 секунд, коли кінь стоїть на траві/землі
+
+  # ── Ліхтар на сідлі ──
+  lantern:
+    enabled: true
+    light-level: 13
+    soul-light-level: 10
+
+  # ── Клички та характер ──
+  traits:
+    enabled: true
+    auto-name: true                    # давати випадкову кличку при прирученні
+    inspect-item: STICK                # чим клікати по коню, щоб оглянути
+    stubborn-speed-bonus: 0.06         # Норовливий: +6% швидкості…
+    stubborn-throw-chance: 0.25        # …але може скинути вершника, коли його б'ють
+    brave-damage-reduction: 0.20       # Сміливий: −20% шкоди від мобів
+    sweet-tooth-heal-multiplier: 2.0   # Ласун: їжа лікує вдвічі сильніше
+    hardy-wear-multiplier: 0.5         # Витривалий: копита стираються вдвічі повільніше, вантаж важить вдвічі менше
+    names: [Буран, Вітер, Грім, Зоря, Каштан, Ласка, Місяць, Ночка, Перлина, Сокіл,
+            Тополя, Хмара, Чорниш, Шторм, Ясна, Вишня, Іскра, Козак, Лелека, Сивко,
+            Метелиця, Вогник, Дума, Калина, Мавка, Орлик, Полин, Ромашка, Тихон, Ярило]
+
+# ═══════════════════════════════════════════════
+#  Повідомлення (формат MiniMessage: <green>, <gray>, <bold> …)
+# ═══════════════════════════════════════════════
+messages:
+  prefix: "<dark_green>[Хутір]</dark_green> "
+  not-tamed: "<gray>Спочатку приручи цього коня."
+  need-saddle: "<gray>Спочатку осідлай коня."
+  bags-attached: "<green>Сідельну сумку повішено! <gray>(<count>/<max>)"
+  bags-full: "<gray>На цьому коні вже максимум сумок."
+  bags-shulker-conflict: "<gray>На коні вже є шалкер — або сумки, або шалкер."
+  shulker-attached: "<green>Шалкер закріплено на коні!"
+  shulker-already: "<gray>На коні вже є шалкер."
+  shulker-bags-conflict: "<gray>На коні вже висять сумки — зніми їх, щоб закріпити шалкер."
+  shoe-attached: "<green>Коня підковано: <white><shoe></white>."
+  shoe-swapped: "<green>Підкови замінено, старі повернуто тобі."
+  shoe-broke: "<red>Підкови твого коня <white><name></white> зносилися!"
+  shoe-removed: "<gray>Підкови знято."
+  lantern-attached: "<green>Ліхтар повішено на сідло."
+  lantern-already: "<gray>На коні вже є ліхтар."
+  lantern-removed: "<gray>Ліхтар знято."
+  bags-not-empty: "<gray>Спочатку спорожни сумки."
+  bags-removed: "<gray>Сумки знято."
+  shulker-removed: "<gray>Шалкер знято."
+  menu-busy: "<gray>Хтось інший уже порпається в сумках цього коня."
+  no-shulker-inside: "<red>Шалкер не можна класти в сумки чи інший шалкер."
+  tamed: "<green>Ти приручив коня! Кличка: <white><name></white>, характер: <gold><trait></gold>."
+  thrown: "<gold><name></gold> <gray>злякався і скинув тебе!"
+  reloaded: "<green>Конфіг перезавантажено."
+  given: "<green>Видано: <white><item></white>."
