@@ -32,6 +32,12 @@ public final class CustomItems implements Listener {
     private static final Map<NamespacedKey, Predicate<SmithingInventory>> SMITH_RULES = new HashMap<>();
     /** Предмети, які взагалі не можна класти на ковадло (навіть перейменувати). */
     private static final Set<String> NO_ANVIL = new HashSet<>();
+    /** Власні предмети-блоки, які можна ставити (напр. риболовна пастка). */
+    private static final Set<String> PLACEABLE = new HashSet<>();
+
+    public static void placeable(String id) {
+        PLACEABLE.add(id);
+    }
 
     public static void register(String id, Supplier<ItemStack> factory) {
         DEFS.put(id, factory);
@@ -42,6 +48,7 @@ public final class CustomItems implements Listener {
         CRAFT_RULES.clear();
         SMITH_RULES.clear();
         NO_ANVIL.clear();
+        PLACEABLE.clear();
     }
 
     public static Set<String> ids() {
@@ -171,7 +178,7 @@ public final class CustomItems implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         ItemStack it = e.getItem();
         String id = id(it);
-        if (id == null || id.startsWith("food:") || id.startsWith("fish:")) return;
+        if (id == null || id.startsWith("food:") || id.startsWith("fish:") || PLACEABLE.contains(id)) return;
         // напр. соти королеви бджіл не вощать мідь, а предмет-блок не ставиться
         if (it.getType().isBlock() || it.getType() == Material.HONEYCOMB) e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
     }

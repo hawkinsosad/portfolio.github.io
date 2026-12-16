@@ -29,6 +29,7 @@ public final class KhutirPlugin extends JavaPlugin implements TabCompleter {
         }
         Time.configure(getConfig().getString("timezone", "Europe/Kyiv"), core.get().getLong("epoch"));
         Msg.load(getConfig());
+        History.init(this);
 
         getServer().getPluginManager().registerEvents(new CustomItems(), this);
 

@@ -135,6 +135,8 @@ public final class HorseStats {
 
             Material ground = groundUnder(h);
             boolean changed = false;
+            ua.khutir.travel.TrailsModule trails = plugin.modules().active(ua.khutir.travel.TrailsModule.class);
+            if (trails != null && moved > 0.05) trails.step(h.getLocation().subtract(0, 0.2, 0).getBlock(), 2);
 
             ItemStack shoe = cfg().getBoolean("horses.horseshoes.enabled", true) ? HorseData.shoe(h) : null;
             HorseshoeType type = Horseshoes.typeOf(shoe);
