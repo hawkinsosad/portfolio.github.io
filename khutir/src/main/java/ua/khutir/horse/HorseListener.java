@@ -91,6 +91,7 @@ public final class HorseListener implements Listener {
             }
             h.getWorld().playSound(h.getLocation(), Sound.BLOCK_ANVIL_USE, 0.6f, 1.6f);
             stats.refresh(h);
+            visuals.track(h);
             return;
         }
 
@@ -425,6 +426,7 @@ public final class HorseListener implements Listener {
                 Items.give(p, shoe);
                 Msg.send(p, "shoe-removed");
                 stats.refresh(h);
+                visuals.track(h);
                 m.drawButtons();
             }
             case HorseMenu.SLOT_LANTERN -> {

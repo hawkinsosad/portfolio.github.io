@@ -168,6 +168,6 @@ public final class HorseData {
     }
 
     public static boolean hasVisibleGear(Horse h) {
-        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.LANTERN) || hasCart(h);
+        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.LANTERN) || hasCart(h) || shoe(h) != null;
     }
 }

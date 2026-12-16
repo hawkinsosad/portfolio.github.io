@@ -140,6 +140,7 @@ public final class HorseStats {
 
             ItemStack shoe = cfg().getBoolean("horses.horseshoes.enabled", true) ? HorseData.shoe(h) : null;
             HorseshoeType type = Horseshoes.typeOf(shoe);
+            if (type != null && moved > 0.6 && isHard(ground)) clatter(h, type, moved);
             if (type != null) {
                 // Шипи: бонус на сніг/лід/пісок/багнюку
                 boolean spiked = type == HorseshoeType.SPIKED && SURFACE_SPIKED.contains(ground);
@@ -205,6 +206,26 @@ public final class HorseStats {
         shoeDist.remove(id);
         hoofDist.remove(id);
         onSpikedSurface.remove(id);
+    }
+
+    /** Цокіт підков по каменю: металевий звук і зрідка іскри з-під копит. */
+    private void clatter(Horse h, HorseshoeType type, double moved) {
+        Location at = h.getLocation();
+        float pitch = switch (type) {
+            case GOLD -> 1.5f;
+            case DIAMOND -> 1.3f;
+            case NETHERITE -> 0.8f;
+            default -> 1.1f;
+        };
+        h.getWorld().playSound(at, org.bukkit.Sound.BLOCK_CHAIN_STEP, org.bukkit.SoundCategory.NEUTRAL, 0.6f, pitch);
+        if (moved > 2.5 && java.util.concurrent.ThreadLocalRandom.current().nextDouble() < 0.5) {
+            double rad = Math.toRadians(h.getBodyYaw());
+            double fx = -Math.sin(rad), fz = Math.cos(rad);
+            Location hoof = at.clone().add(-fx * 0.5, 0.05, -fz * 0.5);
+            org.bukkit.Particle p = type == HorseshoeType.NETHERITE ? org.bukkit.Particle.SMALL_FLAME
+                    : type == HorseshoeType.GOLD ? org.bukkit.Particle.WAX_ON : org.bukkit.Particle.ELECTRIC_SPARK;
+            h.getWorld().spawnParticle(p, hoof, 3, 0.15, 0.02, 0.15, 0.02);
+        }
     }
 
     private static Material groundUnder(Horse h) {

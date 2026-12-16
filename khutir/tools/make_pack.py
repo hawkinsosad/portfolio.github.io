@@ -471,6 +471,30 @@ files['assets/khutir/models/horse/saddlebag.json'] = jdump({
 })
 model_item('display:saddlebag', 'horse/saddlebag')
 
+# Підкова на копиті: металеве кільце навколо низу ноги (нога коня 4×4 пікселі, від землі).
+# Центр моделі (8, 8, 8) = центр копита на рівні землі.
+SHOE_TEX = {'iron': 'minecraft:block/iron_block', 'gold': 'minecraft:block/gold_block',
+            'diamond': 'minecraft:block/diamond_block', 'spiked': 'minecraft:block/iron_block',
+            'netherite': 'minecraft:block/netherite_block'}
+for k, t in SHOE_TEX.items():
+    lo, hi, w = 5.75, 10.25, 0.45     # трохи ширше за ногу (6..10), щоб було видно
+    y0, y1 = 8.0, 9.6
+    el = [
+        cube((lo, y0, lo), (hi, y1, lo + w), 'm', 1),
+        cube((lo, y0, hi - w), (hi, y1, hi), 'm', 1),
+        cube((lo, y0, lo + w), (lo + w, y1, hi - w), 'm', 1),
+        cube((hi - w, y0, lo + w), (hi, y1, hi - w), 'm', 1),
+    ]
+    # цвяхи — темні точки на боках
+    for (x, z) in ((lo - 0.05, 7.4), (lo - 0.05, 8.6), (hi - 0.4, 7.4), (hi - 0.4, 8.6)):
+        el.append(cube((x, 8.5, z - 0.3), (x + 0.45, 9.1, z + 0.3), 'n', 1))
+    tex = {'m': t, 'n': 'minecraft:block/polished_blackstone', 'particle': t}
+    if k == 'spiked':
+        for (x, z) in ((lo - 0.3, lo - 0.3), (hi - 0.4, lo - 0.3), (lo - 0.3, hi - 0.4), (hi - 0.4, hi - 0.4)):
+            el.append(cube((x, 7.9, z), (x + 0.7, 9.0, z + 0.7), 'n', 1))
+    files[f'assets/khutir/models/horse/shoe_{k}.json'] = jdump({'textures': tex, 'elements': el})
+    model_item(f'display:shoe_{k}', f'horse/shoe_{k}')
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

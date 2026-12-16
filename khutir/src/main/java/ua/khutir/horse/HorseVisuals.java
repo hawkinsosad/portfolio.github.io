@@ -50,6 +50,22 @@ public final class HorseVisuals {
     private final Map<UUID, Interaction> cartHitboxes = new HashMap<>();
     private static final double CART_BACK = -2.4;
     private int tick;
+    /** Остання позиція коня і скільки тіків він стоїть (для показу підков). */
+    private final Map<UUID, double[]> lastXZ = new HashMap<>();
+    private final Map<UUID, Integer> stillTicks = new HashMap<>();
+    /** Копита в моделі коня (з коду гри): ±3/16 вбік, передні 0.62 вперед, задні 0.5 назад. */
+    private static final double[][] HOOVES = {{-0.1875, 0.62}, {0.1875, 0.62}, {-0.1875, -0.5}, {0.1875, -0.5}};
+
+    private boolean standing(Horse h) {
+        UUID id = h.getUniqueId();
+        Location l = h.getLocation();
+        double[] prev = lastXZ.put(id, new double[]{l.getX(), l.getZ(), l.getYaw()});
+        boolean still = prev != null && Math.abs(prev[0] - l.getX()) < 0.005 && Math.abs(prev[1] - l.getZ()) < 0.005
+                && h.isOnGround();
+        int n = still ? stillTicks.merge(id, 1, Integer::sum) : 0;
+        if (!still) stillTicks.put(id, 0);
+        return n >= 6; // ~0.3 с без руху — ноги стоять рівно
+    }
 
     public HorseVisuals(KhutirPlugin plugin) {
         this.plugin = plugin;
@@ -73,8 +89,9 @@ public final class HorseVisuals {
                 it.remove();
                 continue;
             }
-            List<Part> parts = parts(h);
-            String sig = signature(h);
+            boolean standing = standing(h);
+            List<Part> parts = parts(h, standing);
+            String sig = signature(h) + "|" + standing;
             if (!sig.equals(signatures.get(id))) {
                 removeParts(id);
                 spawnParts(h, parts);
@@ -90,14 +107,21 @@ public final class HorseVisuals {
 
     private String signature(Horse h) {
         ItemStack sh = HorseData.shulker(h);
-        return HorseData.bagCount(h) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h) + "|" + HorseData.hasCart(h)
+        HorseshoeType st = Horseshoes.typeOf(HorseData.shoe(h));
+        return HorseData.bagCount(h) + "|" + (st == null ? "" : st.id) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h) + "|" + HorseData.hasCart(h)
                 + "|" + ResourcePack.active();
     }
 
-    private List<Part> parts(Horse h) {
+    private List<Part> parts(Horse h, boolean standing) {
         List<Part> list = new ArrayList<>();
         int bags = HorseData.bagCount(h);
         boolean pack = ResourcePack.active();
+        // Підкови на копитах — видно, коли кінь стоїть (під час ходьби гра сама анімує ноги)
+        HorseshoeType shoeType = Horseshoes.typeOf(HorseData.shoe(h));
+        if (pack && standing && shoeType != null && !h.isInsideVehicle()) {
+            for (double[] hoof : HOOVES)
+                list.add(new Part(ResourcePack.displayItem("shoe_" + shoeType.id), hoof[0], 0, hoof[1], 1f, 1f, 1f, true, false));
+        }
         if (pack) {
             // 3D-сумки з паку: по боках коня, трохи позаду сідла
             if (bags >= 1) list.add(new Part(ResourcePack.displayItem("saddlebag"), -0.47, 0.82, -0.3, 0.55f, 0.55f, 0.55f, true, false));
@@ -363,6 +387,8 @@ public final class HorseVisuals {
 
     public void cleanup(UUID id) {
         tracked.remove(id);
+        lastXZ.remove(id);
+        stillTicks.remove(id);
         removeParts(id);
         removeRig(id);
         removeLight(id);
