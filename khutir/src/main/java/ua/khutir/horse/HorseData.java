@@ -49,6 +49,41 @@ public final class HorseData {
         pdc(h).set(Keys.BAG_ITEMS, PersistentDataType.BYTE_ARRAY, ItemStack.serializeItemsAsBytes(copy));
     }
 
+    // ── Віз ──
+    public static final int CART_SIZE = 54;
+
+    public static boolean hasCart(Horse h) {
+        return pdc(h).has(Keys.CART);
+    }
+
+    public static void setCart(Horse h, boolean on) {
+        if (on) pdc(h).set(Keys.CART, PersistentDataType.BYTE, (byte) 1);
+        else {
+            pdc(h).remove(Keys.CART);
+            pdc(h).remove(Keys.CART_ITEMS);
+        }
+    }
+
+    public static ItemStack[] cartItems(Horse h) {
+        byte[] raw = pdc(h).get(Keys.CART_ITEMS, PersistentDataType.BYTE_ARRAY);
+        ItemStack[] out = new ItemStack[CART_SIZE];
+        if (raw != null) {
+            ItemStack[] stored = ItemStack.deserializeItemsFromBytes(raw);
+            System.arraycopy(stored, 0, out, 0, Math.min(CART_SIZE, stored.length));
+        }
+        return out;
+    }
+
+    public static void setCartItems(Horse h, ItemStack[] items) {
+        if (Arrays.stream(items).allMatch(Items::isEmpty)) {
+            pdc(h).remove(Keys.CART_ITEMS);
+            return;
+        }
+        ItemStack[] copy = new ItemStack[items.length];
+        for (int i = 0; i < items.length; i++) copy[i] = Items.isEmpty(items[i]) ? ItemStack.empty() : items[i];
+        pdc(h).set(Keys.CART_ITEMS, PersistentDataType.BYTE_ARRAY, ItemStack.serializeItemsAsBytes(copy));
+    }
+
     // ── Шалкер ──
     public static ItemStack shulker(Horse h) {
         byte[] raw = pdc(h).get(Keys.SHULKER, PersistentDataType.BYTE_ARRAY);
@@ -129,10 +164,10 @@ public final class HorseData {
     }
 
     public static boolean hasGear(Horse h) {
-        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.SHOE) || pdc(h).has(Keys.LANTERN);
+        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.SHOE) || pdc(h).has(Keys.LANTERN) || hasCart(h);
     }
 
     public static boolean hasVisibleGear(Horse h) {
-        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.LANTERN);
+        return bagCount(h) > 0 || pdc(h).has(Keys.SHULKER) || pdc(h).has(Keys.LANTERN) || hasCart(h);
     }
 }

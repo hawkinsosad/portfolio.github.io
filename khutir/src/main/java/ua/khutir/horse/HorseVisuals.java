@@ -7,6 +7,7 @@ import org.bukkit.block.data.type.Light;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Interaction;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Transformation;
@@ -31,6 +32,8 @@ public final class HorseVisuals {
     private final Map<UUID, List<ItemDisplay>> displays = new HashMap<>();
     private final Map<UUID, String> signatures = new HashMap<>();
     private final Map<UUID, Block> lights = new HashMap<>();
+    private final Map<UUID, Interaction> cartHitboxes = new HashMap<>();
+    private static final double CART_BACK = -2.4;
     private int tick;
 
     public HorseVisuals(KhutirPlugin plugin) {
@@ -50,6 +53,7 @@ public final class HorseVisuals {
             if (!(e instanceof Horse h) || !h.isValid()) {
                 removeParts(id);
                 removeLight(id);
+                removeHitbox(id);
                 it.remove();
                 continue;
             }
@@ -61,13 +65,14 @@ public final class HorseVisuals {
                 signatures.put(id, sig);
             }
             position(h, parts);
+            updateCartHitbox(h);
             if (tick % 4 == 0) updateLight(h);
         }
     }
 
     private String signature(Horse h) {
         ItemStack sh = HorseData.shulker(h);
-        return HorseData.bagCount(h) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h);
+        return HorseData.bagCount(h) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h) + "|" + HorseData.hasCart(h);
     }
 
     private List<Part> parts(Horse h) {
@@ -79,6 +84,13 @@ public final class HorseVisuals {
         if (sh != null) list.add(new Part(ItemStack.of(sh.getType()), 0, 1.35, -0.6, 0.5f));
         Material lantern = HorseData.lantern(h);
         if (lantern != null) list.add(new Part(ItemStack.of(lantern), 0.42, 1.05, 0.35, 0.45f));
+        if (HorseData.hasCart(h)) {
+            list.add(new Part(ItemStack.of(Material.DARK_OAK_SLAB), 0, 0.45, CART_BACK, 1.3f));
+            list.add(new Part(ItemStack.of(Material.CHEST), 0, 0.95, CART_BACK, 0.85f));
+            list.add(new Part(ItemStack.of(Material.STRIPPED_DARK_OAK_LOG), -0.72, 0.3, CART_BACK, 0.5f));
+            list.add(new Part(ItemStack.of(Material.STRIPPED_DARK_OAK_LOG), 0.72, 0.3, CART_BACK, 0.5f));
+            list.add(new Part(ItemStack.of(Material.LEAD), 0, 0.9, -1.2, 0.5f));
+        }
         return list;
     }
 
@@ -125,6 +137,46 @@ public final class HorseVisuals {
         return l;
     }
 
+    // ── Віз: невидима «зона кліку», щоб відкривати віз ──
+    private void updateCartHitbox(Horse h) {
+        UUID id = h.getUniqueId();
+        if (!HorseData.hasCart(h)) {
+            removeHitbox(id);
+            return;
+        }
+        Location at = place(h, new Part(null, 0, 0.1, CART_BACK, 1f));
+        Interaction box = cartHitboxes.get(id);
+        if (box == null || !box.isValid()) {
+            box = h.getWorld().spawn(at, Interaction.class, i -> {
+                i.setInteractionWidth(1.5f);
+                i.setInteractionHeight(1.3f);
+                i.setResponsive(true);
+                i.setPersistent(false);
+                i.getPersistentDataContainer().set(Keys.DISPLAY, PersistentDataType.BYTE, (byte) 1);
+                i.getPersistentDataContainer().set(Keys.CART_OF, PersistentDataType.STRING, id.toString());
+            });
+            cartHitboxes.put(id, box);
+        } else {
+            box.teleport(at);
+        }
+    }
+
+    private void removeHitbox(UUID id) {
+        Interaction box = cartHitboxes.remove(id);
+        if (box != null) box.remove();
+    }
+
+    /** Кінь, до якого належить «зона кліку» воза, або null. */
+    public static UUID cartOwner(Entity e) {
+        if (!(e instanceof Interaction)) return null;
+        String s = e.getPersistentDataContainer().get(Keys.CART_OF, PersistentDataType.STRING);
+        try {
+            return s == null ? null : UUID.fromString(s);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     // ── Світло ──
     private void updateLight(Horse h) {
         Material lantern = HorseData.lantern(h);
@@ -161,6 +213,7 @@ public final class HorseVisuals {
         tracked.remove(id);
         removeParts(id);
         removeLight(id);
+        removeHitbox(id);
     }
 
     public void cleanupAll() {
@@ -170,6 +223,6 @@ public final class HorseVisuals {
 
     /** Прибирає «загублені» моделі (якщо сервер колись вимкнувся аварійно). */
     public static boolean isOurDisplay(Entity e) {
-        return e instanceof ItemDisplay && e.getPersistentDataContainer().has(Keys.DISPLAY);
+        return (e instanceof ItemDisplay || e instanceof Interaction) && e.getPersistentDataContainer().has(Keys.DISPLAY);
     }
 }

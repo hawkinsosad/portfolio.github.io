@@ -83,7 +83,11 @@ public final class HorseStats {
         set(h, Attribute.MOVEMENT_SPEED, Keys.MOD_TRAIT, traitBonus);
 
         setAdd(h, Attribute.ARMOR, Keys.MOD_ARMOR, type == HorseshoeType.IRON ? shoes.cfg(type).getDouble("armor", 2) : 0);
-        set(h, Attribute.JUMP_STRENGTH, Keys.MOD_JUMP, type == HorseshoeType.GOLD ? shoes.cfg(type).getDouble("jump-bonus", 0.15) : 0);
+        boolean cart = HorseData.hasCart(h);
+        set(h, Attribute.MOVEMENT_SPEED, Keys.MOD_CART, cart ? -cfg().getDouble("horses.cart.slowdown", 0.3) : 0);
+        // З возом кінь не стрибає; інакше — бонус золотих підков
+        set(h, Attribute.JUMP_STRENGTH, Keys.MOD_JUMP, cart ? -1.0
+                : type == HorseshoeType.GOLD ? shoes.cfg(type).getDouble("jump-bonus", 0.15) : 0);
         set(h, Attribute.FALL_DAMAGE_MULTIPLIER, Keys.MOD_FALL,
                 type == HorseshoeType.DIAMOND ? -shoes.cfg(type).getDouble("fall-damage-reduction", 0.5) : 0);
     }
@@ -109,7 +113,7 @@ public final class HorseStats {
         for (Attribute a : new Attribute[]{Attribute.MOVEMENT_SPEED, Attribute.ARMOR, Attribute.JUMP_STRENGTH, Attribute.FALL_DAMAGE_MULTIPLIER}) {
             AttributeInstance inst = h.getAttribute(a);
             if (inst == null) continue;
-            for (NamespacedKey k : new NamespacedKey[]{Keys.MOD_WEIGHT, Keys.MOD_HOOF, Keys.MOD_SURFACE, Keys.MOD_TRAIT,
+            for (NamespacedKey k : new NamespacedKey[]{Keys.MOD_CART, Keys.MOD_WEIGHT, Keys.MOD_HOOF, Keys.MOD_SURFACE, Keys.MOD_TRAIT,
                     Keys.MOD_ARMOR, Keys.MOD_JUMP, Keys.MOD_FALL}) inst.removeModifier(k);
         }
     }

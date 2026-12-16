@@ -31,6 +31,8 @@ public final class HorseListener implements Listener {
     private final HorseStats stats;
     private final HorseVisuals visuals;
     private final Map<UUID, HorseMenu> openMenus = new HashMap<>();
+    private final Map<UUID, CartMenu> openCarts = new HashMap<>();
+    public static final String CART_ID = "horse:cart";
     private final Set<UUID> vanillaBypass = new HashSet<>();
 
     public HorseListener(KhutirPlugin plugin, HorseStats stats, HorseVisuals visuals) {
@@ -64,7 +66,7 @@ public final class HorseListener implements Listener {
 
         // Огляд
         Material inspect = Material.matchMaterial(cfg().getString("horses.traits.inspect-item", "STICK"));
-        if (inspect != null && type == inspect && !Horseshoes.isCustom(hand)) {
+        if (inspect != null && type == inspect && !ua.khutir.core.CustomItems.isCustom(hand)) {
             e.setCancelled(true);
             HorseInfo.show(p, h, on("horses.traits.enabled"));
             return;
@@ -92,11 +94,28 @@ public final class HorseListener implements Listener {
             return;
         }
 
+        // Віз
+        if (ua.khutir.core.CustomItems.is(hand, CART_ID)) {
+            e.setCancelled(true);
+            if (!cfg().getBoolean("horses.cart.enabled", true) || !canEquip(p, h)) return;
+            if (HorseData.hasCart(h)) { Msg.send(p, "cart-already"); return; }
+            if (HorseData.bagCount(h) > 0 || HorseData.shulker(h) != null) { Msg.send(p, "cart-conflict"); return; }
+            closeMenu(h);
+            HorseData.setCart(h, true);
+            Items.consumeOne(p);
+            Msg.send(p, "cart-attached");
+            h.getWorld().playSound(h.getLocation(), Sound.BLOCK_WOOD_PLACE, 1f, 0.8f);
+            stats.refresh(h);
+            visuals.track(h);
+            return;
+        }
+
         // Сумки
         if (type == Material.CHEST && on("horses.saddlebags.enabled")) {
             e.setCancelled(true);
             if (!canEquip(p, h)) return;
             if (HorseData.shulker(h) != null) { Msg.send(p, "bags-shulker-conflict"); return; }
+            if (HorseData.hasCart(h)) { Msg.send(p, "cart-conflict"); return; }
             closeMenu(h);
             int max = Math.max(1, Math.min(3, cfg().getInt("horses.saddlebags.max-chests", 2)));
             int n = HorseData.bagCount(h);
@@ -117,6 +136,7 @@ public final class HorseListener implements Listener {
             if (!canEquip(p, h)) return;
             if (HorseData.bagCount(h) > 0) { Msg.send(p, "shulker-bags-conflict"); return; }
             if (HorseData.shulker(h) != null) { Msg.send(p, "shulker-already"); return; }
+            if (HorseData.hasCart(h)) { Msg.send(p, "cart-conflict"); return; }
             ItemStack put = hand.clone();
             put.setAmount(1);
             HorseData.setShulker(h, put);
@@ -182,6 +202,74 @@ public final class HorseListener implements Listener {
         return n;
     }
 
+    /** Клік по возу (невидима зона позаду коня) — відкрити віз. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onCartClick(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        UUID owner = HorseVisuals.cartOwner(e.getRightClicked());
+        if (owner == null) return;
+        e.setCancelled(true);
+        if (plugin.getServer().getEntity(owner) instanceof Horse h && h.isValid() && HorseData.hasCart(h)) openCart(e.getPlayer(), h);
+    }
+
+    public void openCart(Player p, Horse h) {
+        CartMenu existing = openCarts.get(h.getUniqueId());
+        if (existing != null && !existing.getInventory().getViewers().isEmpty()) {
+            Msg.send(p, "menu-busy");
+            return;
+        }
+        CartMenu m = new CartMenu(h);
+        openCarts.put(h.getUniqueId(), m);
+        p.openInventory(m.getInventory());
+        p.playSound(p.getLocation(), Sound.BLOCK_CHEST_OPEN, 0.7f, 0.9f);
+    }
+
+    public void closeCart(Horse h) {
+        CartMenu m = openCarts.get(h.getUniqueId());
+        if (m == null) return;
+        for (HumanEntity viewer : new ArrayList<>(m.getInventory().getViewers())) viewer.closeInventory();
+        CartMenu still = openCarts.remove(h.getUniqueId());
+        if (still != null) still.save();
+    }
+
+    @EventHandler
+    public void onCartClose(InventoryCloseEvent e) {
+        if (!(e.getInventory().getHolder() instanceof CartMenu m)) return;
+        if (openCarts.get(m.horse.getUniqueId()) == m) openCarts.remove(m.horse.getUniqueId());
+        m.save();
+    }
+
+    /** У віз не можна класти шалкери (щоб не перетворити коня на склад). */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onCartClickItem(InventoryClickEvent e) {
+        if (!(e.getView().getTopInventory().getHolder() instanceof CartMenu m)) return;
+        Player p = (Player) e.getWhoClicked();
+        if (!m.horse.isValid() || !HorseData.hasCart(m.horse)) {
+            e.setCancelled(true);
+            plugin.getServer().getScheduler().runTask(plugin, () -> p.closeInventory());
+            return;
+        }
+        int raw = e.getRawSlot();
+        boolean top = raw >= 0 && raw < HorseData.CART_SIZE;
+        ItemStack incoming = switch (e.getAction()) {
+            case HOTBAR_SWAP -> top ? (e.getHotbarButton() >= 0 ? p.getInventory().getItem(e.getHotbarButton()) : p.getInventory().getItemInOffHand()) : null;
+            case SWAP_WITH_CURSOR, PLACE_ALL, PLACE_ONE, PLACE_SOME -> top ? e.getCursor() : null;
+            case MOVE_TO_OTHER_INVENTORY -> top ? null : e.getCurrentItem();
+            default -> null;
+        };
+        if (HorseMenu.isShulker(incoming)) {
+            e.setCancelled(true);
+            Msg.send(p, "no-shulker-inside");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onCartDrag(InventoryDragEvent e) {
+        if (!(e.getView().getTopInventory().getHolder() instanceof CartMenu)) return;
+        if (!HorseMenu.isShulker(e.getOldCursor())) return;
+        for (int raw : e.getRawSlots()) if (raw < HorseData.CART_SIZE) { e.setCancelled(true); return; }
+    }
+
     // ═════════ Меню ═════════
 
     /** Ванільний інвентар коня (Shift+ПКМ або E верхи) замінюємо нашим меню, якщо на коні є спорядження. */
@@ -217,6 +305,7 @@ public final class HorseListener implements Listener {
 
     public void closeAllMenus() {
         for (HorseMenu m : new ArrayList<>(openMenus.values())) closeMenu(m.horse);
+        for (CartMenu m : new ArrayList<>(openCarts.values())) closeCart(m.horse);
     }
 
     @EventHandler
@@ -246,7 +335,7 @@ public final class HorseListener implements Listener {
         if (raw < HorseMenu.SIZE) {
             if (raw < HorseMenu.STORAGE_START) {
                 e.setCancelled(true);
-                button(p, m, raw);
+                button(p, m, raw, e.getClick());
                 return;
             }
             if (!m.isStorageSlot(raw)) {
@@ -319,7 +408,7 @@ public final class HorseListener implements Listener {
         }
     }
 
-    private void button(Player p, HorseMenu m, int slot) {
+    private void button(Player p, HorseMenu m, int slot, ClickType click) {
         Horse h = m.horse;
         switch (slot) {
             case HorseMenu.SLOT_SADDLE -> {
@@ -348,6 +437,24 @@ public final class HorseListener implements Listener {
                 m.drawButtons();
             }
             case HorseMenu.SLOT_STORAGE -> {
+                if (HorseData.hasCart(h)) {
+                    if (!click.isRightClick()) {
+                        plugin.getServer().getScheduler().runTask(plugin, () -> { if (h.isValid()) openCart(p, h); });
+                        return;
+                    }
+                    closeCart(h);
+                    if (!new CartMenu(h).isEmpty()) {
+                        Msg.send(p, "cart-not-empty");
+                        return;
+                    }
+                    HorseData.setCart(h, false);
+                    Items.give(p, ua.khutir.core.CustomItems.create(CART_ID));
+                    Msg.send(p, "cart-removed");
+                    stats.refresh(h);
+                    visuals.track(h);
+                    m.drawButtons();
+                    return;
+                }
                 if (m.capacity <= 0) return;
                 if (m.shulkerMode) {
                     m.save();
@@ -384,7 +491,14 @@ public final class HorseListener implements Listener {
     public void onDeath(EntityDeathEvent e) {
         if (!(e.getEntity() instanceof Horse h)) return;
         closeMenu(h);
+        closeCart(h);
         List<ItemStack> drops = e.getDrops();
+        if (HorseData.hasCart(h)) {
+            for (ItemStack it : HorseData.cartItems(h)) if (!Items.isEmpty(it)) drops.add(it);
+            ItemStack cart = ua.khutir.core.CustomItems.create(CART_ID);
+            if (cart != null) drops.add(cart);
+            HorseData.setCart(h, false);
+        }
         int bags = HorseData.bagCount(h);
         if (bags > 0) {
             for (ItemStack it : HorseData.bagItems(h, bags * 9)) if (!Items.isEmpty(it)) drops.add(it);
@@ -485,6 +599,7 @@ public final class HorseListener implements Listener {
         for (Entity en : e.getEntities()) {
             if (en instanceof Horse h) {
                 closeMenu(h);
+                closeCart(h);
                 visuals.cleanup(h.getUniqueId());
                 stats.forget(h);
             } else if (HorseVisuals.isOurDisplay(en)) {

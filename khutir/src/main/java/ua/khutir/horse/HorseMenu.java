@@ -72,7 +72,9 @@ public final class HorseMenu implements InventoryHolder {
 
         ItemStack sh = HorseData.shulker(horse);
         int bags = HorseData.bagCount(horse);
-        if (sh != null) inv.setItem(SLOT_STORAGE, button(sh.getType(), "<light_purple>Шалкер", "<yellow>Клік — зняти шалкер (з усім вмістом)"));
+        if (HorseData.hasCart(horse)) inv.setItem(SLOT_STORAGE, button(Material.CHEST_MINECART, "<gold>Віз",
+                "<yellow>ЛКМ — відкрити віз", "<yellow>ПКМ — від'єднати (лише порожній)"));
+        else if (sh != null) inv.setItem(SLOT_STORAGE, button(sh.getType(), "<light_purple>Шалкер", "<yellow>Клік — зняти шалкер (з усім вмістом)"));
         else if (bags > 0) inv.setItem(SLOT_STORAGE, button(Material.CHEST, "<gold>Сумки ×" + bags, "<yellow>Клік — зняти (лише порожні)"));
         else inv.setItem(SLOT_STORAGE, pane(Material.GRAY_STAINED_GLASS_PANE, "<dark_gray>Сумок немає"));
     }

@@ -7,8 +7,28 @@ authors: [hawkinsosad]
 commands:
   khutir:
     description: Адмін-команди плагіна Хутір
-    usage: /khutir <reload|give>
+    usage: /khutir <reload|modules|give>
     permission: khutir.admin
+  mail:
+    description: Надіслати предмет з руки папугою
+    usage: /mail <нік>
+    aliases: [poshta]
+  season:
+    description: Поточний сезон
+    aliases: [sezon]
+  market:
+    description: Ринок жителів цього тижня
+    aliases: [rynok]
+  goal:
+    description: Спільна ціль сервера
+    usage: /goal [donate]
+    aliases: [tsil]
+  history:
+    description: Книга історії сервера
+    aliases: [istoriya]
+  records:
+    description: Рекорди риболовлі
+    aliases: [rekordy]
 permissions:
   khutir.admin:
     description: Доступ до /khutir

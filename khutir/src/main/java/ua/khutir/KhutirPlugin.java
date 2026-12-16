@@ -1,115 +1,138 @@
 package ua.khutir;
 
-import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.Horse;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.NotNull;
-import ua.khutir.horse.*;
+import ua.khutir.core.*;
+import ua.khutir.core.Module;
+import ua.khutir.horse.HorseModule;
 import ua.khutir.util.Items;
 
-import java.util.Arrays;
-import java.util.List;
+import java.util.*;
 
 public final class KhutirPlugin extends JavaPlugin implements TabCompleter {
-    private Horseshoes horseshoes;
-    private HorseStats stats;
-    private HorseVisuals visuals;
-    private HorseListener horses;
+    private final Map<String, DataStore> stores = new HashMap<>();
+    private ModuleManager modules;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         Keys.init(this);
+        DataStore core = data("core");
+        if (!core.get().isSet("epoch")) {
+            core.get().set("epoch", System.currentTimeMillis());
+            core.save();
+        }
+        Time.configure(getConfig().getString("timezone", "Europe/Kyiv"), core.get().getLong("epoch"));
         Msg.load(getConfig());
 
-        horseshoes = new Horseshoes(this);
-        stats = new HorseStats(this, horseshoes);
-        visuals = new HorseVisuals(this);
-        horses = new HorseListener(this, stats, visuals);
+        getServer().getPluginManager().registerEvents(new CustomItems(), this);
 
-        getServer().getPluginManager().registerEvents(horseshoes, this);
-        getServer().getPluginManager().registerEvents(horses, this);
-        horseshoes.registerRecipes();
+        modules = new ModuleManager(this);
+        Modules.registerAll(this, modules);
+        startModules();
 
-        getServer().getScheduler().runTaskTimer(this, visuals::tick, 1L, 1L);
-        getServer().getScheduler().runTaskTimer(this, stats::rideTick, 10L, 10L);
-        getServer().getScheduler().runTaskTimer(this, stats::regenTick, 200L, 200L);
-
-        // Коні, які вже завантажені (наприклад, після /reload)
-        for (World w : getServer().getWorlds()) {
-            for (Entity e : w.getEntities()) {
-                if (HorseVisuals.isOurDisplay(e)) e.remove();
-                else if (e instanceof Horse h) horses.prepare(h);
-            }
-        }
+        getServer().getScheduler().runTaskTimer(this, this::saveAll, 6000L, 6000L);
 
         var cmd = getCommand("khutir");
         if (cmd != null) {
             cmd.setExecutor(this);
             cmd.setTabCompleter(this);
         }
-        getLogger().info("Хутір увімкнено. Модуль «Конюшня» готовий.");
+        long on = modules.all().stream().filter(Module::active).count();
+        getLogger().info("Хутір увімкнено: " + on + "/" + modules.all().size() + " модулів.");
+    }
+
+    private void startModules() {
+        CustomItems.unregisterAll();
+        modules.startAll();
+        if (Msg.writeMissing(getConfig())) saveConfig();
     }
 
     @Override
     public void onDisable() {
-        if (horses != null) horses.closeAllMenus();
-        if (visuals != null) visuals.cleanupAll();
-        if (horseshoes != null) horseshoes.unregisterRecipes();
-        for (World w : getServer().getWorlds()) {
-            for (Horse h : w.getEntitiesByClass(Horse.class)) HorseStats.clear(h);
-        }
+        if (modules != null) modules.stopAll();
+        saveAll();
     }
+
+    private void saveAll() {
+        if (modules != null) modules.saveAll();
+        for (DataStore d : stores.values()) d.save();
+    }
+
+    public DataStore data(String name) {
+        return stores.computeIfAbsent(name, n -> new DataStore(this, n));
+    }
+
+    public ModuleManager modules() {
+        return modules;
+    }
+
+    // ═════════ /khutir ═════════
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label, String @NotNull [] args) {
-        if (args.length == 0) {
-            sender.sendMessage("/khutir reload | /khutir give <iron|gold|diamond|spiked|netherite> [гравець]");
+        if (!command.getName().equals("khutir")) {
+            sender.sendMessage(Msg.item("<gray>Цю механіку вимкнено на сервері."));
             return true;
         }
-        switch (args[0].toLowerCase()) {
+        String sub = args.length == 0 ? "" : args[0].toLowerCase();
+        switch (sub) {
             case "reload" -> {
+                modules.stopAll();
+                saveAll();
                 reloadConfig();
                 Msg.load(getConfig());
-                for (World w : getServer().getWorlds())
-                    for (Horse h : w.getEntitiesByClass(Horse.class)) horses.prepare(h);
+                Time.configure(getConfig().getString("timezone", "Europe/Kyiv"), data("core").get().getLong("epoch"));
+                startModules();
                 Msg.send(sender, "reloaded");
             }
             case "give" -> {
-                HorseshoeType t = args.length > 1 ? HorseshoeType.byId(args[1]) : null;
-                if (t == null) {
-                    sender.sendMessage("Тип: iron, gold, diamond, spiked, netherite");
+                ItemStack it = args.length > 1 ? CustomItems.create(args[1]) : null;
+                if (it == null) {
+                    sender.sendMessage("Предмети: " + String.join(", ", CustomItems.ids()));
                     return true;
                 }
-                Player target = args.length > 2 ? getServer().getPlayerExact(args[2])
-                        : sender instanceof Player p ? p : null;
+                Player target = args.length > 2 ? getServer().getPlayerExact(args[2]) : sender instanceof Player p ? p : null;
                 if (target == null) {
                     sender.sendMessage("Гравця не знайдено.");
                     return true;
                 }
-                Items.give(target, horseshoes.create(t));
-                Msg.send(sender, "given", "item", t.title);
+                if (args.length > 3) it.setAmount(Math.max(1, Math.min(it.getMaxStackSize(), parse(args[3]))));
+                Items.give(target, it);
+                Msg.send(sender, "given", "item", args[1]);
             }
-            default -> sender.sendMessage("/khutir reload | /khutir give <тип> [гравець]");
+            case "modules" -> {
+                for (Module m : modules.all())
+                    sender.sendMessage((m.active() ? "§a✔ " : "§7✘ ") + m.title() + " §8(" + m.id() + ")");
+            }
+            default -> sender.sendMessage("/khutir reload | modules | give <предмет> [гравець] [кількість]");
         }
         return true;
     }
 
+    private static int parse(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return 1;
+        }
+    }
+
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command, @NotNull String alias, String @NotNull [] args) {
-        if (args.length == 1) return filter(List.of("reload", "give"), args[0]);
-        if (args.length == 2 && args[0].equalsIgnoreCase("give"))
-            return filter(Arrays.stream(HorseshoeType.values()).map(t -> t.id).toList(), args[1]);
-        if (args.length == 3 && args[0].equalsIgnoreCase("give")) return null; // ніки гравців
+        if (!command.getName().equals("khutir")) return List.of();
+        if (args.length == 1) return filter(List.of("reload", "modules", "give"), args[0]);
+        if (args.length == 2 && args[0].equalsIgnoreCase("give")) return filter(new ArrayList<>(CustomItems.ids()), args[1]);
+        if (args.length == 3 && args[0].equalsIgnoreCase("give")) return null;
         return List.of();
     }
 
-    private static List<String> filter(List<String> options, String prefix) {
+    private static List<String> filter(Collection<String> options, String prefix) {
         return options.stream().filter(o -> o.startsWith(prefix.toLowerCase())).toList();
     }
 }

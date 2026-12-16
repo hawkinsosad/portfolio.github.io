@@ -12,20 +12,46 @@ import org.bukkit.configuration.file.FileConfiguration;
 public final class Msg {
     private static final MiniMessage MM = MiniMessage.miniMessage();
     private static FileConfiguration cfg;
+    private static final java.util.Map<String, String> DEFAULTS = new java.util.LinkedHashMap<>();
+
+    /** Текст за замовчуванням; якщо його немає в config.yml — дописується туди, щоб можна було змінити. */
+    public static void def(String key, String text) {
+        DEFAULTS.put(key, text);
+    }
+
+    /** Дописати в config.yml повідомлення, яких там ще немає. Повертає true, якщо щось додано. */
+    public static boolean writeMissing(FileConfiguration config) {
+        boolean changed = false;
+        for (var e : DEFAULTS.entrySet()) {
+            if (!config.isSet("messages." + e.getKey())) {
+                config.set("messages." + e.getKey(), e.getValue());
+                changed = true;
+            }
+        }
+        return changed;
+    }
 
     private Msg() {}
 
-    static void load(FileConfiguration config) {
+    public static void load(FileConfiguration config) {
         cfg = config;
     }
 
     public static Component get(String key, String... kv) {
-        String raw = cfg.getString("messages." + key, key);
+        String raw = cfg.getString("messages." + key, DEFAULTS.getOrDefault(key, key));
         TagResolver.Builder b = TagResolver.builder();
         for (int i = 0; i + 1 < kv.length; i += 2) {
             b.resolver(Placeholder.unparsed(kv[i], kv[i + 1]));
         }
         return MM.deserialize(raw, b.build());
+    }
+
+    public static void broadcast(String key, String... kv) {
+        org.bukkit.Bukkit.broadcast(MM.deserialize(cfg.getString("messages.prefix", "")).append(get(key, kv)));
+    }
+
+    public static void actionBar(org.bukkit.entity.Player p, String key, String... kv) {
+        p.sendActionBar(get(key, kv));
     }
 
     public static void send(CommandSender to, String key, String... kv) {

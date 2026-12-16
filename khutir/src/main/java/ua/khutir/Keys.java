@@ -5,12 +5,16 @@ import org.bukkit.plugin.Plugin;
 
 /** Ключі для даних, що зберігаються на конях і предметах. */
 public final class Keys {
-    public static NamespacedKey BAG_COUNT, BAG_ITEMS, SHULKER, SHOE, HOOF, LANTERN, TRAIT, WEIGHT, DISPLAY, ITEM_TYPE;
+    public static NamespacedKey CART, CART_ITEMS, CART_OF, MOD_CART, BAG_COUNT, BAG_ITEMS, SHULKER, SHOE, HOOF, LANTERN, TRAIT, WEIGHT, DISPLAY, ITEM_TYPE;
     public static NamespacedKey MOD_WEIGHT, MOD_HOOF, MOD_SURFACE, MOD_TRAIT, MOD_ARMOR, MOD_JUMP, MOD_FALL;
 
     private Keys() {}
 
     static void init(Plugin p) {
+        CART = new NamespacedKey(p, "cart");
+        CART_ITEMS = new NamespacedKey(p, "cart_items");
+        CART_OF = new NamespacedKey(p, "cart_of");
+        MOD_CART = new NamespacedKey(p, "cart_slowdown");
         BAG_COUNT = new NamespacedKey(p, "bag_count");
         BAG_ITEMS = new NamespacedKey(p, "bag_items");
         SHULKER = new NamespacedKey(p, "shulker");
