@@ -25,7 +25,21 @@ import java.util.*;
  */
 public final class HorseVisuals {
     /** Одна модель: що показати і де відносно коня (вправо, вгору, вперед), розмір. */
-    private record Part(ItemStack item, double right, double up, double forward, float scale) {}
+    private record Part(ItemStack item, double right, double up, double forward, float sx, float sy, float sz, boolean block, boolean sideways) {
+        Part(ItemStack item, double right, double up, double forward, float scale) {
+            this(item, right, up, forward, scale, scale, scale, false, false);
+        }
+
+        /** Колесо: колода, повернута торцем убік (видно кільця), тонка по ширині. */
+        static Part wheel(Material m, double right, double up, double forward, float thick, float size) {
+            return new Part(ItemStack.of(m), right, up, forward, thick, size, size, true, true);
+        }
+
+        /** Деталь воза: блок у натуральну величину, розтягнутий по осях (вправо, вгору, вздовж коня). */
+        static Part box(Material m, double right, double up, double forward, float sx, float sy, float sz) {
+            return new Part(ItemStack.of(m), right, up, forward, sx, sy, sz, true, false);
+        }
+    }
 
     private final KhutirPlugin plugin;
     private final Set<UUID> tracked = new HashSet<>();
@@ -85,11 +99,25 @@ public final class HorseVisuals {
         Material lantern = HorseData.lantern(h);
         if (lantern != null) list.add(new Part(ItemStack.of(lantern), 0.42, 1.05, 0.35, 0.45f));
         if (HorseData.hasCart(h)) {
-            list.add(new Part(ItemStack.of(Material.DARK_OAK_SLAB), 0, 0.45, CART_BACK, 1.3f));
-            list.add(new Part(ItemStack.of(Material.CHEST), 0, 0.95, CART_BACK, 0.85f));
-            list.add(new Part(ItemStack.of(Material.STRIPPED_DARK_OAK_LOG), -0.72, 0.3, CART_BACK, 0.5f));
-            list.add(new Part(ItemStack.of(Material.STRIPPED_DARK_OAK_LOG), 0.72, 0.3, CART_BACK, 0.5f));
-            list.add(new Part(ItemStack.of(Material.LEAD), 0, 0.9, -1.2, 0.5f));
+            double c = CART_BACK;
+            Material wood = Material.SPRUCE_PLANKS, dark = Material.DARK_OAK_PLANKS, wheel = Material.STRIPPED_DARK_OAK_LOG;
+            // днище
+            list.add(Part.box(wood, 0, 0.62, c, 1.2f, 0.12f, 1.7f));
+            // борти: лівий, правий, задній, передній
+            list.add(Part.box(dark, -0.56, 0.86, c, 0.08f, 0.38f, 1.7f));
+            list.add(Part.box(dark, 0.56, 0.86, c, 0.08f, 0.38f, 1.7f));
+            list.add(Part.box(dark, 0, 0.86, c - 0.81, 1.2f, 0.38f, 0.08f));
+            list.add(Part.box(dark, 0, 0.86, c + 0.81, 1.2f, 0.38f, 0.08f));
+            // вісь і два колеса
+            list.add(Part.box(dark, 0, 0.36, c - 0.2, 1.5f, 0.08f, 0.08f));
+            list.add(Part.wheel(wheel, -0.7, 0.36, c - 0.2, 0.1f, 0.72f));
+            list.add(Part.wheel(wheel, 0.7, 0.36, c - 0.2, 0.1f, 0.72f));
+            // оглоблі до коня
+            list.add(Part.box(dark, -0.42, 0.78, c + 1.35, 0.07f, 0.07f, 1.1f));
+            list.add(Part.box(dark, 0.42, 0.78, c + 1.35, 0.07f, 0.07f, 1.1f));
+            // вантаж: скриня в кузові
+            list.add(Part.box(Material.CHEST, 0, 1.0, c - 0.3, 0.62f, 0.62f, 0.62f));
+            list.add(Part.box(Material.BARREL, 0.2, 0.92, c + 0.45, 0.45f, 0.45f, 0.45f));
         }
         return list;
     }
@@ -101,9 +129,10 @@ public final class HorseVisuals {
                 disp.setItemStack(p.item());
                 disp.setPersistent(false);
                 disp.setTeleportDuration(2);
-                disp.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+                disp.setItemDisplayTransform(p.block() ? ItemDisplay.ItemDisplayTransform.NONE : ItemDisplay.ItemDisplayTransform.FIXED);
                 disp.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(),
-                        new Vector3f(p.scale(), p.scale(), p.scale()), new AxisAngle4f()));
+                        new Vector3f(p.sx(), p.sy(), p.sz()),
+                        p.sideways() ? new AxisAngle4f((float) (Math.PI / 2), 0, 0, 1) : new AxisAngle4f()));
                 disp.getPersistentDataContainer().set(Keys.DISPLAY, PersistentDataType.BYTE, (byte) 1);
             });
             out.add(d);
