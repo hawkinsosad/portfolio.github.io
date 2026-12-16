@@ -8,6 +8,7 @@ final class Modules {
     private Modules() {}
 
     static void registerAll(KhutirPlugin p, ModuleManager m) {
+        m.add(new ua.khutir.server.ResourcePackModule(p)); // першим: інші модулі створюють предмети вже з моделями паку
         m.add(new HorseModule(p));
         m.add(new ua.khutir.mail.MailModule(p));
         m.add(new ua.khutir.world.SeasonsModule(p));

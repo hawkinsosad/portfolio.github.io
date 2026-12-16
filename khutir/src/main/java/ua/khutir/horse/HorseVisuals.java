@@ -15,6 +15,7 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 import ua.khutir.Keys;
 import ua.khutir.KhutirPlugin;
+import ua.khutir.core.ResourcePack;
 
 import java.util.*;
 
@@ -66,6 +67,7 @@ public final class HorseVisuals {
             Entity e = plugin.getServer().getEntity(id);
             if (!(e instanceof Horse h) || !h.isValid()) {
                 removeParts(id);
+                removeRig(id);
                 removeLight(id);
                 removeHitbox(id);
                 it.remove();
@@ -79,6 +81,8 @@ public final class HorseVisuals {
                 signatures.put(id, sig);
             }
             position(h, parts);
+            if (ResourcePack.active() && HorseData.hasCart(h)) rig(h).update(h);
+            else removeRig(id);
             updateCartHitbox(h);
             if (tick % 4 == 0) updateLight(h);
         }
@@ -86,19 +90,27 @@ public final class HorseVisuals {
 
     private String signature(Horse h) {
         ItemStack sh = HorseData.shulker(h);
-        return HorseData.bagCount(h) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h) + "|" + HorseData.hasCart(h);
+        return HorseData.bagCount(h) + "|" + (sh == null ? "" : sh.getType()) + "|" + HorseData.lantern(h) + "|" + HorseData.hasCart(h)
+                + "|" + ResourcePack.active();
     }
 
     private List<Part> parts(Horse h) {
         List<Part> list = new ArrayList<>();
         int bags = HorseData.bagCount(h);
-        if (bags >= 1) list.add(new Part(ItemStack.of(Material.CHEST), -0.5, 0.95, -0.25, 0.42f));
-        if (bags >= 2) list.add(new Part(ItemStack.of(Material.CHEST), 0.5, 0.95, -0.25, 0.42f));
+        boolean pack = ResourcePack.active();
+        if (pack) {
+            // 3D-сумки з паку: по боках коня, трохи позаду сідла
+            if (bags >= 1) list.add(new Part(ResourcePack.displayItem("saddlebag"), -0.47, 0.82, -0.3, 0.55f, 0.55f, 0.55f, true, false));
+            if (bags >= 2) list.add(new Part(ResourcePack.displayItem("saddlebag"), 0.47, 0.82, -0.3, 0.55f, 0.55f, 0.55f, true, false));
+        } else {
+            if (bags >= 1) list.add(new Part(ItemStack.of(Material.CHEST), -0.5, 0.95, -0.25, 0.42f));
+            if (bags >= 2) list.add(new Part(ItemStack.of(Material.CHEST), 0.5, 0.95, -0.25, 0.42f));
+        }
         ItemStack sh = HorseData.shulker(h);
         if (sh != null) list.add(new Part(ItemStack.of(sh.getType()), 0, 1.35, -0.6, 0.5f));
         Material lantern = HorseData.lantern(h);
         if (lantern != null) list.add(new Part(ItemStack.of(lantern), 0.42, 1.05, 0.35, 0.45f));
-        if (HorseData.hasCart(h)) {
+        if (HorseData.hasCart(h) && !pack) {
             double c = CART_BACK;
             Material wood = Material.SPRUCE_PLANKS, dark = Material.DARK_OAK_PLANKS, wheel = Material.STRIPPED_DARK_OAK_LOG;
             // днище
@@ -166,6 +178,116 @@ public final class HorseVisuals {
         return l;
     }
 
+    // ── Віз (3D-модель з паку): кузов + 2 колеса, що крутяться; віз «тягнеться» за конем ──
+    private final Map<UUID, CartRig> rigs = new HashMap<>();
+    /** Від центру воза до кінців оглобель (вони біля середини коня), блоків. */
+    private static final double SHAFT = 2.3;
+    private static final double AXLE_BACK = 0.1875, AXLE_UP = 0.45, WHEEL_SIDE = 0.74;
+    private static final float WHEEL_SIZE = 0.9f, BODY_SCALE = 2f;
+
+    private CartRig rig(Horse h) {
+        return rigs.computeIfAbsent(h.getUniqueId(), k -> new CartRig());
+    }
+
+    private void removeRig(UUID id) {
+        CartRig r = rigs.remove(id);
+        if (r != null) r.remove();
+    }
+
+    private final class CartRig {
+        ItemDisplay body, left, right;
+        double x, y, z, yaw;     // центр воза на землі, напрям (градуси, як у Minecraft)
+        boolean placed;
+        double spin;             // кут коліс, радіани
+        int lastSpinTick;
+
+        Location center() {
+            Location l = new Location(body != null ? body.getWorld() : null, x, y + 0.1, z);
+            l.setYaw((float) yaw);
+            return l;
+        }
+
+        void update(Horse h) {
+            double scale = h.isAdult() ? 1 : 0.5;
+            Location hl = h.getLocation();
+            double hx = hl.getX(), hz = hl.getZ();
+            if (!placed || body == null || !body.isValid() || body.getWorld() != h.getWorld()
+                    || (hx - x) * (hx - x) + (hz - z) * (hz - z) > 36) {
+                // поставити воза рівно позаду коня
+                double rad = Math.toRadians(h.getBodyYaw());
+                x = hx + Math.sin(rad) * SHAFT * scale;
+                z = hz - Math.cos(rad) * SHAFT * scale;
+                yaw = h.getBodyYaw();
+                y = hl.getY();
+                remove();
+                spawn(h);
+                placed = true;
+            }
+            // причіп: віз повертається туди, звідки його тягнуть (точка зчеплення — центр коня)
+            double dx = hx - x, dz = hz - z, len = Math.sqrt(dx * dx + dz * dz);
+            double ox = x, oz = z;
+            if (len > 1e-4) {
+                x = hx - dx / len * SHAFT * scale;
+                z = hz - dz / len * SHAFT * scale;
+                yaw = Math.toDegrees(Math.atan2(-dx, dz));
+            }
+            y += (hl.getY() - y) * 0.5;
+            // колеса: кут += пройдений шлях / радіус (вперед — додатний)
+            double fx = -Math.sin(Math.toRadians(yaw)), fz = Math.cos(Math.toRadians(yaw));
+            double moved = (x - ox) * fx + (z - oz) * fz;
+            spin += moved / (WHEEL_SIZE * scale / 2);
+            place(body, 0, 0, 0, scale);
+            place(left, -WHEEL_SIDE, AXLE_UP, -AXLE_BACK, scale);
+            place(right, WHEEL_SIDE, AXLE_UP, -AXLE_BACK, scale);
+            if (Math.abs(moved) > 1e-4) {
+                wheelTransform(left, scale);
+                wheelTransform(right, scale);
+            }
+        }
+
+        private void spawn(Horse h) {
+            double scale = h.isAdult() ? 1 : 0.5;
+            body = make(h, "cart_body", (float) (BODY_SCALE * scale));
+            left = make(h, "cart_wheel", (float) (WHEEL_SIZE * scale));
+            right = make(h, "cart_wheel", (float) (WHEEL_SIZE * scale));
+        }
+
+        private ItemDisplay make(Horse h, String model, float size) {
+            return h.getWorld().spawn(new Location(h.getWorld(), x, y, z, (float) yaw, 0), ItemDisplay.class, d -> {
+                d.setItemStack(ResourcePack.displayItem(model));
+                d.setPersistent(false);
+                d.setTeleportDuration(2);
+                d.setInterpolationDuration(2);
+                d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                d.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(size, size, size), new AxisAngle4f()));
+                d.getPersistentDataContainer().set(Keys.DISPLAY, PersistentDataType.BYTE, (byte) 1);
+            });
+        }
+
+        /** right — вправо від напрямку воза, forward — вперед. */
+        private void place(ItemDisplay d, double right, double up, double forward, double scale) {
+            if (d == null || !d.isValid()) return;
+            double rad = Math.toRadians(yaw);
+            double fx = -Math.sin(rad), fz = Math.cos(rad), rx = -Math.cos(rad), rz = -Math.sin(rad);
+            Location l = new Location(d.getWorld(), x + (fx * forward + rx * right) * scale, y + up * scale,
+                    z + (fz * forward + rz * right) * scale, (float) yaw, 0);
+            d.teleport(l);
+        }
+
+        private void wheelTransform(ItemDisplay d, double scale) {
+            if (d == null || !d.isValid()) return;
+            float size = (float) (WHEEL_SIZE * scale);
+            d.setInterpolationDelay(0);
+            d.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f((float) (spin % (Math.PI * 2)), 1, 0, 0),
+                    new Vector3f(size, size, size), new AxisAngle4f()));
+        }
+
+        void remove() {
+            for (ItemDisplay d : new ItemDisplay[]{body, left, right}) if (d != null) d.remove();
+            body = left = right = null;
+        }
+    }
+
     // ── Віз: невидима «зона кліку», щоб відкривати віз ──
     private void updateCartHitbox(Horse h) {
         UUID id = h.getUniqueId();
@@ -173,7 +295,8 @@ public final class HorseVisuals {
             removeHitbox(id);
             return;
         }
-        Location at = place(h, new Part(null, 0, 0.1, CART_BACK, 1f));
+        CartRig r = rigs.get(id);
+        Location at = r != null && r.body != null && r.body.isValid() ? r.center() : place(h, new Part(null, 0, 0.1, CART_BACK, 1f));
         Interaction box = cartHitboxes.get(id);
         if (box == null || !box.isValid()) {
             box = h.getWorld().spawn(at, Interaction.class, i -> {
@@ -241,6 +364,7 @@ public final class HorseVisuals {
     public void cleanup(UUID id) {
         tracked.remove(id);
         removeParts(id);
+        removeRig(id);
         removeLight(id);
         removeHitbox(id);
     }

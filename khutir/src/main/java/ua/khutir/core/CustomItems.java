@@ -60,6 +60,30 @@ public final class CustomItems implements Listener {
         return s == null ? null : s.get();
     }
 
+    /**
+     * Оновлює модель власного предмета (напр. після ввімкнення ресурспаку): бере її з «еталонного» предмета.
+     * Повертає true, якщо щось змінилося.
+     */
+    public static boolean refreshModel(ItemStack it) {
+        String id = id(it);
+        if (id == null) return false;
+        NamespacedKey want;
+        if (ResourcePack.active() && ResourcePack.has(id)) want = ResourcePack.key(id);
+        else {
+            ItemStack proto = create(id);
+            if (proto == null || !proto.hasItemMeta()) {
+                // предмети без фабрики (напр. риба) — повернути ванільну модель за матеріалом
+                want = it.getType().getKey();
+            } else want = proto.getItemMeta().hasItemModel() ? proto.getItemMeta().getItemModel() : it.getType().getKey();
+        }
+        ItemMeta meta = it.getItemMeta();
+        NamespacedKey cur = meta.hasItemModel() ? meta.getItemModel() : it.getType().getKey();
+        if (want.equals(cur)) return false;
+        meta.setItemModel(want);
+        it.setItemMeta(meta);
+        return true;
+    }
+
     public static String id(ItemStack it) {
         if (Items.isEmpty(it) || !it.hasItemMeta()) return null;
         return it.getItemMeta().getPersistentDataContainer().get(Keys.ITEM_TYPE, PersistentDataType.STRING);
@@ -91,7 +115,8 @@ public final class CustomItems implements Listener {
         ItemStack it = ItemStack.of(base);
         ItemMeta meta = it.getItemMeta();
         meta.itemName(Msg.item(name));
-        if (model != null) meta.setItemModel(NamespacedKey.minecraft(model));
+        if (ResourcePack.active() && ResourcePack.has(id)) meta.setItemModel(ResourcePack.key(id));
+        else if (model != null) meta.setItemModel(NamespacedKey.minecraft(model));
         if (maxStack > 0) meta.setMaxStackSize(maxStack);
         if (lore != null && !lore.isEmpty()) {
             List<Component> l = new ArrayList<>();
