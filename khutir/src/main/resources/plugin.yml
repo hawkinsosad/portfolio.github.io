@@ -1,7 +1,7 @@
 name: Khutir
 version: '${project.version}'
 main: ua.khutir.KhutirPlugin
-api-version: '26.4'
+api-version: '26.3'
 description: Хутір — механіки «ванілла+» для виживання з друзями
 authors: [hawkinsosad]
 commands:
