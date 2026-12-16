@@ -96,6 +96,146 @@ apprentice:
 kitchen:
   enabled: true
 
+# ── Риболовля ──
+fishing:
+  enabled: true
+  rare-chance: 0.06         # шанс рідкісної риби (×1.5 гроза, ×1.25 ніч, ×2 зима)
+  legendary-chance: 0.006   # шанс легендарної риби
+  local-fish-chance: 0.5    # як часто звичайна риба замінюється місцевою (річка/океан/болото…)
+  tool-chance: 0.006        # шанс виловити старий інструмент (залізний/рідко алмазний, побитий)
+  note-chance: 0.01         # шанс виловити записку з підказкою про структуру
+  trap-interval-seconds: 180   # як часто перевіряються пастки для риби
+  trap-catch-chance: 0.5
+
+# ── Бджоли (без сезонності) ──
+bees:
+  enabled: true
+  pollination-radius: 10          # вулик у цьому радіусі дає бонус до врожаю
+  pollination-bonus-chance: 0.25
+  queen-chance: 0.05              # шанс знайти матку, збираючи мед з дикого гнізда
+  revenge-extra-bees: 2           # скільки ще бджіл вилітає, якщо розбити гніздо
+  revenge-seconds: 60
+
+# ── Панди-садівники ──
+pandas:
+  enabled: true
+  feeds-to-tame: 5     # скільки бамбуку згодувати
+  radius: 6            # радіус збору бамбуку/очерету
+
+# ── Стежки ──
+trails:
+  enabled: true
+  steps-to-path: 40    # кроків по траві, щоб з'явилась стежка (Shift — не топче)
+
+# ── Швидкі вагонетки ──
+minecarts:
+  enabled: true
+  max-speed: 0.8       # на довгих прямих (ваніль 0.4)
+  look-ahead: 6
+
+# ── Вітрила на човнах (експериментально) ──
+sails:
+  enabled: true
+  max-speed: 0.55
+  push: 0.012
+
+# ── Ковадло без «Too expensive» ──
+anvil:
+  enabled: true
+  max-cost: 30
+
+# ── Історія предметів ──
+item-history:
+  enabled: true
+  legend-kills: 1000
+  legend-mined: 10000
+  legend-fish: 500
+
+# ── Розумніші моби ──
+smart-mobs:
+  enabled: true
+  per-week: 0.05            # +5% здоров'я і шкоди мобам щотижня
+  max-bonus: 0.5            # максимум +50%
+  zombies-break-doors: true
+  fire-archer-chance: 0.2
+  skeletons-keep-distance: true
+  spider-web-chance: 0.1
+
+# ── Нічні орди ──
+hordes:
+  enabled: true
+  every-nights: 7      # кожна 7-ма ніч
+  base-wave: 4
+  max-wave: 16
+  wave-seconds: 90
+
+# ── Кривавий місяць (моби все одно НЕ з'являються на світлі) ──
+blood-moon:
+  enabled: true
+  chance: 0.1
+  extra-spawn-chance: 0.5
+  double-loot-chance: 0.5
+
+# ── Дракон (обеліски не руйнуються — респавн працює) ──
+dragon:
+  enabled: true
+  guards: 6
+  hunt-seconds: 20
+  hunt-seconds-enraged: 10
+  enraged-breath-scale: 1.5
+  knockback: 1.6
+
+# ── Кораблі Енду: замкнені елітри ──
+end-ships:
+  enabled: true
+  key-chance: 0.35          # шанс ключа в скрині міста Енду
+  shard-chance: 0.25        # шанс осколка Енду
+  same-city-radius: 250     # ключ з ближчого міста не підійде
+  alarm-extra-shulkers: 2
+
+# ── Книга історії (/history) ──
+history-book:
+  enabled: true
+  events-per-page: 4
+  max-pages: 50
+
+# ── Спільна ціль тижня (/goal) ──
+goals:
+  enabled: true
+  amount-multiplier: 1.0     # множник кількості ресурсів
+  min-players: 4
+  max-players: 12
+  reward-xp-multiplier: 1.5
+  reward-fishing-luck: 1.5
+
+# ── Плітки мандрівного торговця ──
+gossip:
+  enabled: true
+  radius-chunks: 40
+
+# ── Карти скарбів від гравців ──
+treasure-maps:
+  enabled: true
+
+# ── Села, що ростуть ──
+growing-villages:
+  enabled: true
+  trades-per-house: 64
+  extra-trades-per-house: 16   # кожна наступна хата потребує більше угод
+  max-houses: 8
+
+# ── Каравани ──
+caravans:
+  enabled: true
+  first-delay-minutes: 20
+  interval-minutes: 40
+  chance: 0.7
+  lifetime-minutes: 25
+  ambush-chance: 0.4
+  reward-emeralds: 6
+  escort-min-checks: 6       # ×5 с поруч з караваном, щоб отримати нагороду
+  robbery-reputation: 50
+
 # ═══════════════════════════════════════════════
 #  Повідомлення (формат MiniMessage: <green>, <gray>, <bold> …)
 # ═══════════════════════════════════════════════
