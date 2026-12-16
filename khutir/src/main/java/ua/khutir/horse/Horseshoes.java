@@ -108,13 +108,13 @@ public final class Horseshoes implements Listener {
 
         // Залізні підкови + 2 алмази
         ShapelessRecipe diamond = new ShapelessRecipe(diamondKey, create(HorseshoeType.DIAMOND));
-        diamond.addIngredient(Material.IRON_NUGGET);
+        diamond.addIngredient(new RecipeChoice.ExactChoice(create(HorseshoeType.IRON))); // лише нові залізні підкови
         diamond.addIngredient(2, Material.DIAMOND);
         add(diamond);
 
         // Залізні підкови + 2 кременю
         ShapelessRecipe spiked = new ShapelessRecipe(spikedKey, create(HorseshoeType.SPIKED));
-        spiked.addIngredient(Material.IRON_NUGGET);
+        spiked.addIngredient(new RecipeChoice.ExactChoice(create(HorseshoeType.IRON)));
         spiked.addIngredient(2, Material.FLINT);
         add(spiked);
 

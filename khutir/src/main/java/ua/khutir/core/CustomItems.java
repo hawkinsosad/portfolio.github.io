@@ -77,11 +77,18 @@ public final class CustomItems implements Listener {
             } else want = proto.getItemMeta().hasItemModel() ? proto.getItemMeta().getItemModel() : it.getType().getKey();
         }
         ItemMeta meta = it.getItemMeta();
+        boolean changed = false;
+        if (!meta.hasCustomName() && meta.hasItemName()) {
+            meta.customName(meta.itemName());
+            changed = true;
+        }
         NamespacedKey cur = meta.hasItemModel() ? meta.getItemModel() : it.getType().getKey();
-        if (want.equals(cur)) return false;
-        meta.setItemModel(want);
-        it.setItemMeta(meta);
-        return true;
+        if (!want.equals(cur)) {
+            meta.setItemModel(want);
+            changed = true;
+        }
+        if (changed) it.setItemMeta(meta);
+        return changed;
     }
 
     public static String id(ItemStack it) {
@@ -115,6 +122,9 @@ public final class CustomItems implements Listener {
         ItemStack it = ItemStack.of(base);
         ItemMeta meta = it.getItemMeta();
         meta.itemName(Msg.item(name));
+        // Власна назва (custom_name): книга рецептів не підставляє такі предмети замість ванільних
+        // (інакше віз/підкова на основі самородка потрапляли б у рецепт як «залізний самородок»).
+        meta.customName(Msg.item(name));
         if (ResourcePack.active() && ResourcePack.has(id)) meta.setItemModel(ResourcePack.key(id));
         else if (model != null) meta.setItemModel(NamespacedKey.minecraft(model));
         if (maxStack > 0) meta.setMaxStackSize(maxStack);

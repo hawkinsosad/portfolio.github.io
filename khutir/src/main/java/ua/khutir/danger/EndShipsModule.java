@@ -74,9 +74,9 @@ public final class EndShipsModule extends Module {
         fm.lore(List.of(Msg.item("<dark_gray>Відновлені елітри")));
         fixed.setItemMeta(fm);
         ShapelessRecipe r = new ShapelessRecipe(repairRecipe, fixed);
-        r.addIngredient(Material.ELYTRA);
+        r.addIngredient(new org.bukkit.inventory.RecipeChoice.ExactChoice(brokenElytra()));
         r.addIngredient(4, Material.PHANTOM_MEMBRANE);
-        r.addIngredient(Material.IRON_NUGGET);
+        r.addIngredient(new org.bukkit.inventory.RecipeChoice.ExactChoice(CustomItems.create(SHARD_ID)));
         plugin.getServer().addRecipe(r);
         CustomItems.allowCraft(repairRecipe, CustomItems.requires(BROKEN_ID, SHARD_ID));
         for (Player p : plugin.getServer().getOnlinePlayers()) p.discoverRecipe(repairRecipe);
