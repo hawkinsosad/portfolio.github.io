@@ -10,6 +10,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerItemMendEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.event.world.LootGenerateEvent;
@@ -92,6 +93,12 @@ public final class EndShipsModule extends Module {
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         if (repairRecipe != null) e.getPlayer().discoverRecipe(repairRecipe);
+    }
+
+    /** Порвані елітри не лагодяться «Лагодженням» — лише рецептом з осколком. */
+    @EventHandler(ignoreCancelled = true)
+    public void onMend(PlayerItemMendEvent e) {
+        if (CustomItems.is(e.getItem(), BROKEN_ID)) e.setCancelled(true);
     }
 
     private ItemStack brokenElytra() {

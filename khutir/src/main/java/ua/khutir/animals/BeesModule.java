@@ -36,7 +36,6 @@ public final class BeesModule extends Module {
     public static final String QUEEN_ID = "bees:queen";
     private NamespacedKey royalKey;
     private final Set<String> royal = new HashSet<>();
-    private final Map<Long, long[]> hiveCache = new HashMap<>(); // chunkKey -> [expiry, hasHive(0/1)]
     private static final Set<Material> CROPS = EnumSet.of(Material.WHEAT, Material.CARROTS, Material.POTATOES,
             Material.BEETROOTS, Material.MELON, Material.PUMPKIN, Material.SWEET_BERRY_BUSH, Material.COCOA);
 
@@ -61,7 +60,6 @@ public final class BeesModule extends Module {
         royal.clear();
         royal.addAll(data("bees").get().getStringList("royal"));
         every(20L * 300, this::royalTick);
-        every(20L * 60, () -> hiveCache.entrySet().removeIf(e -> e.getValue()[0] < System.currentTimeMillis()));
     }
 
     @Override

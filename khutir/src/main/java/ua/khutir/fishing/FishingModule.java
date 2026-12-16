@@ -162,7 +162,7 @@ public final class FishingModule extends Module {
         boolean night = w.getTime() > 13000 && w.getTime() < 23000;
         boolean storm = w.hasStorm();
         boolean winter = winter();
-        double luck = (storm ? 1.5 : 1) * (night ? 1.25 : 1) * (winter ? 2 : 1);
+        double luck = (storm ? 1.5 : 1) * (night ? 1.25 : 1) * (winter ? 2 : 1) * ua.khutir.server.GoalsModule.fishingLuck();
 
         // Рідкісні знахідки
         double roll = r.nextDouble();

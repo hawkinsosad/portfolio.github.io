@@ -27,5 +27,11 @@ final class Modules {
         m.add(new ua.khutir.danger.BloodMoonModule(p));
         m.add(new ua.khutir.danger.DragonModule(p));
         m.add(new ua.khutir.danger.EndShipsModule(p));
+        m.add(new ua.khutir.server.HistoryBookModule(p));
+        m.add(new ua.khutir.server.GoalsModule(p));
+        m.add(new ua.khutir.villagers.GossipModule(p));
+        m.add(new ua.khutir.world.TreasureMapsModule(p));
+        m.add(new ua.khutir.villagers.GrowingVillagesModule(p));
+        m.add(new ua.khutir.villagers.CaravansModule(p));
     }
 }
