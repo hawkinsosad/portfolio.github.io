@@ -495,6 +495,40 @@ for k, t in SHOE_TEX.items():
     files[f'assets/khutir/models/horse/shoe_{k}.json'] = jdump({'textures': tex, 'elements': el})
     model_item(f'display:shoe_{k}', f'horse/shoe_{k}')
 
+# Риболовна пастка: плетений бамбуковий кошик з рамою, лійкою зверху і поплавцем.
+# Трохи більша за блок (−0.15…16.15), щоб повністю накрити бочку, на якій вона стоїть у світі.
+E = 0.15
+trap = [
+    cube((-E, -E, -E), (16 + E, 16 + E, 16 + E), {'north': 'wicker', 'south': 'wicker', 'east': 'wicker',
+         'west': 'wicker', 'up': 'lid', 'down': 'frame'}, full=True),
+]
+# рама: вертикальні стійки по кутах і обручі зверху/знизу
+for (x, z) in ((-0.4, -0.4), (14.4, -0.4), (-0.4, 14.4), (14.4, 14.4)):
+    trap.append(cube((x, -0.3, z), (x + 2, 16.3, z + 2), 'frame', 1))
+for y in (-0.3, 7.2, 14.6):
+    trap.append(cube((-0.3, y, -0.3), (16.3, y + 1.6, 1.1), 'frame', 1))
+    trap.append(cube((-0.3, y, 14.9), (16.3, y + 1.6, 16.3), 'frame', 1))
+    trap.append(cube((-0.3, y, 1.1), (1.1, y + 1.6, 14.9), 'frame', 1))
+    trap.append(cube((14.9, y, 1.1), (16.3, y + 1.6, 14.9), 'frame', 1))
+# лійка-вхід зверху
+trap.append(cube((4.5, 16.2, 4.5), (11.5, 17.2, 11.5), 'frame', 1))
+trap.append(cube((5.5, 16.3, 5.5), (10.5, 17.3, 10.5), 'hole', full=True))
+# мотузка і поплавець
+trap.append(cube((11.6, 16.2, 7.6), (12.4, 21, 8.4), 'rope', 1))
+trap.append(cube((10.5, 21, 6.5), (13.5, 22.5, 9.5), 'float_r', full=True))
+trap.append(cube((10.5, 22.5, 6.5), (13.5, 24, 9.5), 'float_w', full=True))
+trap_model = {
+    'parent': 'minecraft:block/block',
+    'textures': {'wicker': 'minecraft:block/bamboo_planks', 'lid': 'minecraft:block/bamboo_mosaic',
+                 'frame': 'minecraft:block/stripped_spruce_log', 'hole': 'minecraft:block/black_concrete',
+                 'rope': 'minecraft:block/brown_wool', 'float_r': 'minecraft:block/red_wool',
+                 'float_w': 'minecraft:block/white_wool', 'particle': 'minecraft:block/bamboo_planks'},
+    'elements': trap,
+}
+files['assets/khutir/models/fishing/trap.json'] = jdump(trap_model)
+model_item('fishing:trap', 'fishing/trap')
+model_item('display:fish_trap', 'fishing/trap')
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

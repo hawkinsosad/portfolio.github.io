@@ -77,6 +77,8 @@ public final class KitchenModule extends Module {
             NamespacedKey k = key("dish_" + d.id());
             ShapelessRecipe r = new ShapelessRecipe(k, make(d));
             for (Material m : d.ingredients()) r.addIngredient(m);
+            r.setCategory(org.bukkit.inventory.recipe.CraftingBookCategory.MISC);
+            r.setGroup("khutir_food");
             plugin.getServer().addRecipe(r);
             recipes.add(k);
         }

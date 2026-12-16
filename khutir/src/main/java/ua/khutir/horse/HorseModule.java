@@ -75,6 +75,7 @@ public final class HorseModule extends Module {
             r.setIngredient('C', Material.CHEST);
             r.setIngredient('P', new RecipeChoice.MaterialChoice(Tag.PLANKS));
             r.setIngredient('L', new RecipeChoice.MaterialChoice(Tag.LOGS));
+            r.setCategory(org.bukkit.inventory.recipe.CraftingBookCategory.MISC);
             plugin.getServer().addRecipe(r);
             for (var p : plugin.getServer().getOnlinePlayers()) p.discoverRecipe(cartRecipe);
         }

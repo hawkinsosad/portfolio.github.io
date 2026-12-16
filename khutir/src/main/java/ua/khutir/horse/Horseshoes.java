@@ -134,6 +134,10 @@ public final class Horseshoes implements Listener {
     }
 
     private void add(Recipe r) {
+        if (r instanceof org.bukkit.inventory.CraftingRecipe cr) {
+            cr.setCategory(org.bukkit.inventory.recipe.CraftingBookCategory.EQUIPMENT);
+            cr.setGroup("khutir_horseshoes");
+        }
         Bukkit.addRecipe(r);
         recipeKeys.add(((Keyed) r).getKey());
     }

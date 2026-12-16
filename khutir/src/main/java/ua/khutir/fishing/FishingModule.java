@@ -19,7 +19,20 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.recipe.CraftingBookCategory;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Entity;
+import org.bukkit.util.Transformation;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import ua.khutir.core.ResourcePack;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -44,7 +57,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class FishingModule extends Module {
     public static final String NOTE_ID = "fishing:note";
     public static final String TRAP_ID = "fishing:trap";
-    private NamespacedKey trapKey, trapRecipe;
+    private NamespacedKey trapKey, trapRecipe, trapDisplayKey;
     private final Set<String> traps = new HashSet<>();
 
     public FishingModule(KhutirPlugin plugin) {
@@ -74,15 +87,25 @@ public final class FishingModule extends Module {
         CustomItems.placeable(TRAP_ID);
 
         trapRecipe = key("fishing_trap_recipe");
-        ShapelessRecipe r = new ShapelessRecipe(trapRecipe, CustomItems.create(TRAP_ID));
-        r.addIngredient(Material.BARREL);
-        r.addIngredient(Material.FISHING_ROD);
-        r.addIngredient(2, Material.STRING);
+        // _ В _ / Н Б Н  (В — вудка, Н — нитка, Б — бочка)
+        ShapedRecipe r = new ShapedRecipe(trapRecipe, CustomItems.create(TRAP_ID));
+        r.shape(" R ", "SBS");
+        r.setIngredient('R', Material.FISHING_ROD);
+        r.setIngredient('S', Material.STRING);
+        r.setIngredient('B', Material.BARREL);
+        r.setCategory(CraftingBookCategory.MISC);
         plugin.getServer().addRecipe(r);
         for (Player p : plugin.getServer().getOnlinePlayers()) p.discoverRecipe(trapRecipe);
 
         traps.clear();
         traps.addAll(data("fishing").get().getStringList("traps"));
+        trapDisplayKey = key("trap_display");
+        later(40, () -> {
+            for (String k : traps) {
+                Block b = blockOf(k);
+                if (b != null) ensureDisplay(b);
+            }
+        });
         command("records", this::onRecords, (s, c, a, args) -> List.of());
         every(20L * Math.max(30, sec().getInt("trap-interval-seconds", 180)), this::trapTick);
     }
@@ -228,6 +251,7 @@ public final class FishingModule extends Module {
         }
         meta.lore(List.of(Msg.item("<dark_gray>Виловлено з води")));
         it.setItemMeta(meta);
+        if (r.nextDouble() < 0.3) enchantOnce(it, r); // зрідка зі слабким зачаруванням (рівень I)
         return it;
     }
 
@@ -256,8 +280,10 @@ public final class FishingModule extends Module {
     public void onPlace(BlockPlaceEvent e) {
         if (!CustomItems.is(e.getItemInHand(), TRAP_ID) || !(e.getBlockPlaced().getState() instanceof Barrel barrel)) return;
         barrel.getPersistentDataContainer().set(trapKey, PersistentDataType.BYTE, (byte) 1);
+        barrel.customName(Msg.item("<dark_aqua>Риболовна пастка"));
         barrel.update();
         traps.add(locKey(e.getBlockPlaced()));
+        ensureDisplay(e.getBlockPlaced());
         Msg.send(e.getPlayer(), "trap-placed");
     }
 
@@ -266,6 +292,7 @@ public final class FishingModule extends Module {
     public void onDrop(BlockDropItemEvent e) {
         if (!(e.getBlockState() instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) return;
         traps.remove(locKey(e.getBlock()));
+        removeDisplay(e.getBlock());
         for (Item it : e.getItems()) {
             if (it.getItemStack().getType() == Material.BARREL && !CustomItems.isCustom(it.getItemStack())) {
                 ItemStack trap = CustomItems.create(TRAP_ID);
@@ -286,18 +313,151 @@ public final class FishingModule extends Module {
             if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
             Block b = w.getBlockAt(x, y, z);
             if (!(b.getState() instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) {
+                removeDisplay(b);
                 it.remove();
                 continue;
             }
+            ensureDisplay(b);
             int water = 0;
             for (BlockFace face : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST, BlockFace.DOWN}) {
                 if (b.getRelative(face).getType() == Material.WATER) water++;
             }
             if (water < 2 || r.nextDouble() > sec().getDouble("trap-catch-chance", 0.5)) continue;
-            Species s = pick(waterAt(b.getLocation()), 0);
-            ItemStack fish = s != null && r.nextBoolean() ? fish(s, null) : ItemStack.of(r.nextDouble() < 0.7 ? Material.COD : Material.SALMON);
-            barrel.getInventory().addItem(fish); // якщо бочка повна — улов просто не поміщається
+            barrel.getInventory().addItem(trapCatch(b)); // якщо бочка повна — улов просто не поміщається
         }
+    }
+
+    /** Улов пастки: здебільшого риба, зрідка сміття, скарби, старі інструменти чи записка. */
+    private ItemStack trapCatch(Block b) {
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        double roll = r.nextDouble();
+        double note = sec().getDouble("trap-note-chance", 0.005);
+        double tool = sec().getDouble("trap-tool-chance", 0.015);
+        double treasure = sec().getDouble("trap-treasure-chance", 0.05);
+        double junk = sec().getDouble("trap-junk-chance", 0.12);
+        if (roll < note) return CustomItems.create(NOTE_ID);
+        if ((roll -= note) < tool) return oldTool(r.nextDouble() < 0.15);
+        if ((roll -= tool) < treasure) return treasure(r);
+        if ((roll -= treasure) < junk) return junk(r);
+        Species s = pick(waterAt(b.getLocation()), 0);
+        return s != null && r.nextBoolean() ? fish(s, null) : ItemStack.of(r.nextDouble() < 0.7 ? Material.COD : Material.SALMON);
+    }
+
+    private static ItemStack junk(ThreadLocalRandom r) {
+        return switch (r.nextInt(12)) {
+            case 0 -> ItemStack.of(Material.STICK, r.nextInt(1, 4));
+            case 1 -> ItemStack.of(Material.STRING, r.nextInt(1, 4));
+            case 2 -> ItemStack.of(Material.BONE);
+            case 3 -> ItemStack.of(Material.LILY_PAD);
+            case 4 -> ItemStack.of(Material.BOWL);
+            case 5 -> ItemStack.of(Material.LEATHER);
+            case 6 -> ItemStack.of(Material.ROTTEN_FLESH);
+            case 7 -> ItemStack.of(Material.INK_SAC);
+            case 8 -> ItemStack.of(Material.KELP, r.nextInt(1, 5));
+            case 9 -> ItemStack.of(Material.TRIPWIRE_HOOK);
+            case 10 -> worn(ItemStack.of(Material.LEATHER_BOOTS), r);
+            default -> worn(ItemStack.of(Material.FISHING_ROD), r);
+        };
+    }
+
+    private static ItemStack treasure(ThreadLocalRandom r) {
+        return switch (r.nextInt(7)) {
+            case 0 -> ItemStack.of(Material.NAUTILUS_SHELL);
+            case 1 -> ItemStack.of(Material.NAME_TAG);
+            case 2 -> ItemStack.of(Material.SADDLE);
+            case 3, 4 -> enchantedBook(r);
+            case 5 -> enchantOnce(worn(ItemStack.of(Material.BOW), r), r);
+            default -> enchantOnce(worn(ItemStack.of(Material.FISHING_ROD), r), r);
+        };
+    }
+
+    /** Побитий предмет: лишається 20–70% міцності. */
+    private static ItemStack worn(ItemStack it, ThreadLocalRandom r) {
+        ItemMeta m = it.getItemMeta();
+        if (m instanceof Damageable d && it.getType().getMaxDurability() > 0)
+            d.setDamage((int) (it.getType().getMaxDurability() * r.nextDouble(0.3, 0.8)));
+        it.setItemMeta(m);
+        return it;
+    }
+
+    /** Звичайні (не скарбові, не прокляті) зачарування, що підходять предмету. */
+    private static List<Enchantment> normalEnchants(ItemStack forItem) {
+        List<Enchantment> out = new ArrayList<>();
+        for (Enchantment e : RegistryAccess.registryAccess().getRegistry(RegistryKey.ENCHANTMENT)) {
+            if (e.isTreasure() || e.isCursed()) continue;
+            if (forItem == null || e.canEnchantItem(forItem)) out.add(e);
+        }
+        return out;
+    }
+
+    /** Книга з одним зачаруванням I–II рівня (без «Лагодження» та інших скарбових). */
+    private static ItemStack enchantedBook(ThreadLocalRandom r) {
+        ItemStack book = ItemStack.of(Material.ENCHANTED_BOOK);
+        List<Enchantment> list = normalEnchants(null);
+        if (list.isEmpty()) return book;
+        Enchantment e = list.get(r.nextInt(list.size()));
+        EnchantmentStorageMeta m = (EnchantmentStorageMeta) book.getItemMeta();
+        m.addStoredEnchant(e, Math.min(e.getMaxLevel(), r.nextInt(1, 3)), false);
+        book.setItemMeta(m);
+        return book;
+    }
+
+    /** Одне слабке зачарування (рівень I) на предмет. */
+    private static ItemStack enchantOnce(ItemStack it, ThreadLocalRandom r) {
+        List<Enchantment> list = normalEnchants(it);
+        if (!list.isEmpty()) it.addUnsafeEnchantment(list.get(r.nextInt(list.size())), 1);
+        return it;
+    }
+
+    // ═════════ Вигляд пастки (3D-модель з паку поверх бочки) ═════════
+
+    private Block blockOf(String key) {
+        String[] f = key.split(";");
+        World w = plugin.getServer().getWorld(f[0]);
+        if (w == null) return null;
+        int x = Integer.parseInt(f[1]), y = Integer.parseInt(f[2]), z = Integer.parseInt(f[3]);
+        if (!w.isChunkLoaded(x >> 4, z >> 4)) return null;
+        return w.getBlockAt(x, y, z);
+    }
+
+    private ItemDisplay findDisplay(Block b) {
+        String k = locKey(b);
+        for (Entity e : b.getWorld().getNearbyEntities(b.getLocation().add(0.5, 0.5, 0.5), 0.6, 0.6, 0.6)) {
+            if (e instanceof ItemDisplay d && k.equals(d.getPersistentDataContainer().get(trapDisplayKey, PersistentDataType.STRING)))
+                return d;
+        }
+        return null;
+    }
+
+    private void ensureDisplay(Block b) {
+        ItemDisplay d = findDisplay(b);
+        if (!ResourcePack.active()) {
+            if (d != null) d.remove();
+            return;
+        }
+        if (d == null) {
+            String k = locKey(b);
+            d = b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, x -> {
+                x.setItemStack(ResourcePack.displayItem("fish_trap"));
+                x.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                x.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(1, 1, 1), new AxisAngle4f()));
+                x.setPersistent(true);
+                x.getPersistentDataContainer().set(trapDisplayKey, PersistentDataType.STRING, k);
+            });
+        }
+        // модель стоїть усередині непрозорого блоку — освітлення беремо з блоку над пасткою
+        int bl = 0, sl = 0;
+        for (BlockFace f : new BlockFace[]{BlockFace.UP, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+            Block n = b.getRelative(f);
+            bl = Math.max(bl, n.getLightFromBlocks());
+            sl = Math.max(sl, n.getLightFromSky());
+        }
+        d.setBrightness(new Display.Brightness(bl, sl));
+    }
+
+    private void removeDisplay(Block b) {
+        ItemDisplay d = findDisplay(b);
+        if (d != null) d.remove();
     }
 
     // ═════════ Рекорди ═════════

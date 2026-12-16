@@ -77,6 +77,7 @@ public final class EndShipsModule extends Module {
         r.addIngredient(new org.bukkit.inventory.RecipeChoice.ExactChoice(brokenElytra()));
         r.addIngredient(4, Material.PHANTOM_MEMBRANE);
         r.addIngredient(new org.bukkit.inventory.RecipeChoice.ExactChoice(CustomItems.create(SHARD_ID)));
+        r.setCategory(org.bukkit.inventory.recipe.CraftingBookCategory.EQUIPMENT);
         plugin.getServer().addRecipe(r);
         CustomItems.allowCraft(repairRecipe, CustomItems.requires(BROKEN_ID, SHARD_ID));
         for (Player p : plugin.getServer().getOnlinePlayers()) p.discoverRecipe(repairRecipe);
