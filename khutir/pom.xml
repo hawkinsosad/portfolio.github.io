@@ -26,7 +26,7 @@
     <dependency>
       <groupId>io.papermc.paper</groupId>
       <artifactId>paper-api</artifactId>
-      <version>26.3.build.277-stable</version>
+      <version>26.4.1.build.72-alpha</version>
       <scope>provided</scope>
     </dependency>
   </dependencies>
