@@ -176,6 +176,29 @@ smart-mobs:
   skeletons-keep-distance: true
   spider-web-chance: 0.1
 
+# ── Тактика мобів ──
+mob-tactics:
+  enabled: true
+  noise:                      # біг, бій і ламання блоків уночі / під землею приваблюють монстрів; присідання — тихо
+    enabled: true
+    sprint-radius: 20
+    fight-radius: 16
+    break-radius: 12
+  zombie-call-help:           # вдарив зомбі — сусідні зомбі йдуть на допомогу
+    enabled: true
+    radius: 14
+  creeper-breach:             # кріпер за стіною від гравця підриває стіну (працює лише з mobGriefing=true)
+    enabled: true
+    chance: 0.35              # шанс за секунду
+  zombie-dig:                 # зомбі прокопують землю, пісок, гравій, листя, сіно, якщо до гравця не дійти
+    enabled: true
+    seconds: 4
+  witch-healers:              # відьми кидають лікувальні зілля у поранених монстрів (нежиті — зілля шкоди)
+    enabled: true
+    below-health: 0.6
+  player-killers:             # моб, що вбив гравця, стає «Вбивцею», не зникає, збирає речі і віддає їх при смерті
+    enabled: true
+
 # ── Нічні орди ──
 hordes:
   enabled: true

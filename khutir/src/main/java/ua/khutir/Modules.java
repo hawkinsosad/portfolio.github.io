@@ -24,6 +24,7 @@ final class Modules {
         m.add(new ua.khutir.items.AnvilModule(p));
         m.add(new ua.khutir.items.ItemHistoryModule(p));
         m.add(new ua.khutir.danger.SmartMobsModule(p));
+        m.add(new ua.khutir.danger.MobTacticsModule(p));
         m.add(new ua.khutir.danger.HordesModule(p));
         m.add(new ua.khutir.danger.BloodMoonModule(p));
         m.add(new ua.khutir.danger.DragonModule(p));
