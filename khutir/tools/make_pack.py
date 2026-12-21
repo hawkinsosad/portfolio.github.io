@@ -529,6 +529,259 @@ files['assets/khutir/models/fishing/trap.json'] = jdump(trap_model)
 model_item('fishing:trap', 'fishing/trap')
 model_item('display:fish_trap', 'fishing/trap')
 
+# ═══════════════════ Годівниця ═══════════════════
+# Як і пастка, накриває бочку (−0.15…16.15). Зверху — відкритий жолоб (до y=20) із сіном, коли є корм.
+def trough_model(full):
+    el = [cube((-E, -E, -E), (16 + E, 16 + E, 16 + E), 'side', 1)]
+    for (x, z) in ((-0.4, -0.4), (14.4, -0.4), (-0.4, 14.4), (14.4, 14.4)):
+        el.append(cube((x, -0.3, z), (x + 2, 20.3, z + 2), 'post', 1))
+    for y in (-0.3, 7.4):
+        el.append(cube((-0.3, y, -0.3), (16.3, y + 1.4, 1.0), 'post', 1))
+        el.append(cube((-0.3, y, 15.0), (16.3, y + 1.4, 16.3), 'post', 1))
+        el.append(cube((-0.3, y, 1.0), (1.0, y + 1.4, 15.0), 'post', 1))
+        el.append(cube((15.0, y, 1.0), (16.3, y + 1.4, 15.0), 'post', 1))
+    # борти жолоба
+    el.append(cube((0, 16, 0), (16, 20, 1.4), 'wall', 1))
+    el.append(cube((0, 16, 14.6), (16, 20, 16), 'wall', 1))
+    el.append(cube((0, 16, 1.4), (1.4, 20, 14.6), 'wall', 1))
+    el.append(cube((14.6, 16, 1.4), (16, 20, 14.6), 'wall', 1))
+    if full:
+        el.append(cube((1.4, 16, 1.4), (14.6, 18.6, 14.6), {'north': 'hay_s', 'south': 'hay_s', 'east': 'hay_s',
+                       'west': 'hay_s', 'up': 'hay', 'down': 'hay'}, full=True))
+        # кілька морквин і колосків поверх сіна
+        for (x, z, t) in ((3, 4, 'carrot'), (9, 10, 'carrot'), (11, 3.5, 'wheat'), (5, 10.5, 'wheat'), (7.5, 6.5, 'carrot')):
+            el.append(cube((x, 18.6, z), (x + 2.5, 19.3, z + 1), t, 1))
+    return {'parent': 'minecraft:block/block',
+            'textures': {'side': 'minecraft:block/spruce_planks', 'post': 'minecraft:block/stripped_spruce_log',
+                         'wall': 'minecraft:block/spruce_planks', 'hay': 'minecraft:block/hay_block_top',
+                         'hay_s': 'minecraft:block/hay_block_side', 'carrot': 'minecraft:block/orange_terracotta',
+                         'wheat': 'minecraft:block/yellow_terracotta', 'particle': 'minecraft:block/spruce_planks'},
+            'elements': el}
+files['assets/khutir/models/farm/trough_full.json'] = jdump(trough_model(True))
+files['assets/khutir/models/farm/trough_empty.json'] = jdump(trough_model(False))
+model_item('farm:trough', 'farm/trough_full')
+model_item('display:trough_full', 'farm/trough_full')
+model_item('display:trough_empty', 'farm/trough_empty')
+
+# ═══════════════════ Банка ═══════════════════
+import random as _rnd
+def noise_tex(name, cols, seed, stripes=None):
+    """Проста «шумна» текстура з кількох кольорів; stripes — смуги по горизонталі (для бджоли/тропічної риби)."""
+    rr = _rnd.Random(seed)
+    im = Image.new('RGBA', (16, 16))
+    for y in range(16):
+        for x in range(16):
+            if stripes:
+                c = stripes[(x // 4) % len(stripes)]
+            else:
+                c = cols[0] if rr.random() < 0.6 else rr.choice(cols)
+            im.putpixel((x, y), hexc(c))
+    add_texture(name, im)
+
+noise_tex('block/jar_cod', ['#9c7f5a', '#b3946b', '#86694a', '#c4a87e'], 1)
+noise_tex('block/jar_salmon', ['#a8473f', '#bf5a4c', '#8c3a34', '#d4776a'], 2)
+noise_tex('block/jar_tropical', None, 3, stripes=['#f08a1e', '#f08a1e', '#f4f4f4'])
+noise_tex('block/jar_puffer', ['#e3c23a', '#f0d75a', '#c9a62a', '#ffe98a'], 4)
+noise_tex('block/jar_fin', ['#5f4a33', '#6e563b'], 5)
+noise_tex('block/jar_bee', None, 6, stripes=['#f2c12e', '#f2c12e', '#3a2a14'])
+noise_tex('block/jar_wing', ['#e8f2ff', '#d6e6fa', '#f4faff'], 7)
+
+JAR_TEX = {'glass': 'minecraft:block/glass', 'lid': 'minecraft:block/spruce_planks',
+           'cord': 'minecraft:block/brown_wool', 'particle': 'minecraft:block/glass'}
+def jar_base():
+    return [
+        cube((4, 0, 4), (12, 10, 12), 'glass', full=True),
+        cube((5, 10, 5), (11, 11, 11), 'glass', full=True),
+        cube((4.5, 11, 4.5), (11.5, 12.6, 11.5), 'lid', 1),
+        cube((4.8, 10.1, 4.8), (11.2, 10.6, 11.2), 'cord', 1),
+    ]
+JAR_DISPLAY = {
+    'gui': {'rotation': [25, 45, 0], 'translation': [0, 1.5, 0], 'scale': [1.15, 1.15, 1.15]},
+    'ground': {'translation': [0, 3, 0], 'scale': [0.6, 0.6, 0.6]},
+    'fixed': {'translation': [0, 2, 0], 'scale': [1, 1, 1]},
+    'thirdperson_righthand': {'rotation': [75, 45, 0], 'translation': [0, 2.5, 0], 'scale': [0.5, 0.5, 0.5]},
+    'firstperson_righthand': {'rotation': [0, 45, 0], 'translation': [0, 2, 0], 'scale': [0.6, 0.6, 0.6]},
+    'firstperson_lefthand': {'rotation': [0, 225, 0], 'translation': [0, 2, 0], 'scale': [0.6, 0.6, 0.6]},
+}
+WATER_TINT = 0x3F76E4
+
+def jar(name, extra_el, extra_tex, tint=False, display=True):
+    el = jar_base() + extra_el
+    m = {'textures': {**JAR_TEX, **extra_tex}, 'elements': el}
+    if display: m['display'] = JAR_DISPLAY
+    files[f'assets/khutir/models/decor/{name}.json'] = jdump(m)
+    for item in (f'decor:{name}', f'display:{name}'):
+        path = item.replace(':', '/')
+        d = {'type': 'minecraft:model', 'model': f'khutir:decor/{name}'}
+        if tint: d['tints'] = [{'type': 'minecraft:constant', 'value': WATER_TINT}]
+        files[f'assets/khutir/items/{path}.json'] = jdump({'model': d})
+
+def water_el():
+    surf = cube((4.3, 8.0, 4.3), (11.7, 8.1, 11.7), 'water', 1)
+    for f in surf['faces'].values(): f['tintindex'] = 0
+    return [cube((4.3, 0.2, 4.3), (11.7, 1.2, 11.7), 'sand', 1), surf]
+WATER_TEX = {'water': 'minecraft:block/water_still', 'sand': 'minecraft:block/sand'}
+
+jar('jar', [], {})
+# Риба «пливе» вздовж X: голова ліворуч (x≈5), хвіст праворуч
+def fish_el(body, length=5.0, h=2.4):
+    x0, x1 = 5.2, 5.2 + length
+    y0 = 4.2
+    return [
+        cube((x0, y0, 7.1), (x1, y0 + h, 8.9), 'body', 1),
+        cube((x1, y0 - 0.5, 7.6), (x1 + 1.3, y0 + h + 0.5, 8.4), 'fin', 1),
+        cube((x0 + 1.5, y0 + h, 7.7), (x0 + 3.2, y0 + h + 0.7, 8.3), 'fin', 1),
+        cube((x0 + 0.5, y0 + h - 1.0, 7.0), (x0 + 1.1, y0 + h - 0.4, 9.0), 'eye', 1),
+    ]
+EYE = 'minecraft:block/black_concrete'
+jar('jar_cod', water_el() + fish_el('body'), {**WATER_TEX, 'body': 'khutir:block/jar_cod', 'fin': 'khutir:block/jar_fin', 'eye': EYE}, tint=True)
+jar('jar_salmon', water_el() + fish_el('body', 5.6, 2.6), {**WATER_TEX, 'body': 'khutir:block/jar_salmon', 'fin': 'minecraft:block/red_terracotta', 'eye': EYE}, tint=True)
+jar('jar_tropical', water_el() + fish_el('body', 4.0, 2.8), {**WATER_TEX, 'body': 'khutir:block/jar_tropical', 'fin': 'minecraft:block/orange_concrete', 'eye': EYE}, tint=True)
+jar('jar_puffer', water_el() + [
+    cube((6, 3.2, 6), (10, 7.2, 10), 'body', 1),
+    cube((6.6, 5.6, 5.9), (7.4, 6.4, 6.0), 'eye', 1), cube((8.6, 5.6, 5.9), (9.4, 6.4, 6.0), 'eye', 1),
+    cube((5.5, 5, 7.5), (6, 5.5, 8.5), 'fin', 1), cube((10, 5, 7.5), (10.5, 5.5, 8.5), 'fin', 1),
+    cube((7.5, 7.2, 7.5), (8.5, 7.7, 8.5), 'fin', 1),
+], {**WATER_TEX, 'body': 'khutir:block/jar_puffer', 'fin': 'minecraft:block/white_concrete', 'eye': EYE}, tint=True)
+# Бджола висить посеред банки, мордочкою вперед (−Z)
+jar('jar_bee', [
+    cube((6.2, 3.6, 5.6), (9.8, 7.0, 10.2), 'bee', 1),
+    cube((6.6, 5.2, 5.5), (7.4, 6.2, 5.6), 'eye', 1), cube((8.6, 5.2, 5.5), (9.4, 6.2, 5.6), 'eye', 1),
+    cube((7.7, 4.6, 10.2), (8.3, 5.2, 10.9), 'eye', 1),
+    cube((4.6, 7.0, 6.6), (7.4, 7.15, 9.2), 'wing', 1), cube((8.6, 7.0, 6.6), (11.4, 7.15, 9.2), 'wing', 1),
+    cube((6.9, 7.0, 4.9), (7.2, 8.0, 5.6), 'eye', 1), cube((8.8, 7.0, 4.9), (9.1, 8.0, 5.6), 'eye', 1),
+], {'bee': 'khutir:block/jar_bee', 'wing': 'khutir:block/jar_wing', 'eye': EYE})
+jar('jar_slime', [
+    cube((5.4, 0.3, 5.4), (10.6, 5.5, 10.6), 'slime', full=True),
+    cube((6.4, 1.2, 6.4), (9.6, 4.4, 9.6), 'core', 1),
+    cube((6.4, 3.4, 5.3), (7.4, 4.4, 5.4), 'eye', 1), cube((8.6, 3.4, 5.3), (9.6, 4.4, 5.4), 'eye', 1),
+    cube((8.0, 1.8, 5.3), (8.8, 2.4, 5.4), 'eye', 1),
+], {'slime': 'minecraft:block/slime_block', 'core': 'minecraft:block/lime_concrete', 'eye': 'minecraft:block/green_concrete'})
+jar('jar_magma', [
+    cube((5.4, 0.3, 5.4), (10.6, 4.8, 10.6), 'magma', full=True),
+    cube((6.2, 2.8, 5.3), (7.4, 3.6, 5.4), 'eye', 1), cube((8.6, 2.8, 5.3), (9.8, 3.6, 5.4), 'eye', 1),
+], {'magma': 'minecraft:block/magma', 'eye': 'minecraft:block/shroomlight'})
+# Світлячки: гілочка кущика і світні цятки
+fly = [
+    cube((5.5, 0.2, 8), (10.5, 6.5, 8), {'north': 'bush', 'south': 'bush', 'east': 'bush', 'west': 'bush', 'up': 'bush', 'down': 'bush'}, full=True),
+    cube((8, 0.2, 5.5), (8, 6.5, 10.5), {'north': 'bush', 'south': 'bush', 'east': 'bush', 'west': 'bush', 'up': 'bush', 'down': 'bush'}, full=True),
+]
+for i, (x, y, z) in enumerate(((5.2, 7.5, 6.0), (9.8, 8.6, 6.8), (7.2, 4.8, 5.2), (10.3, 5.2, 9.6), (6.0, 6.0, 10.2), (8.6, 9.3, 9.0), (6.8, 8.8, 7.9), (9.2, 3.0, 5.6))):
+    fly.append(cube((x, y, z), (x + 0.8, y + 0.8, z + 0.8), 'glow' if i % 2 else 'glow2', 1))
+jar('jar_firefly', fly, {'bush': 'minecraft:block/firefly_bush', 'glow': 'minecraft:block/verdant_froglight_side',
+                         'glow2': 'minecraft:block/ochre_froglight_side'})
+for lvl in range(1, 5):
+    top = 0.2 + 2.3 * lvl
+    jar(f'jar_honey_{lvl}', [cube((4.3, 0.2, 4.3), (11.7, top, 11.7),
+        {'north': 'h', 'south': 'h', 'east': 'h', 'west': 'h', 'up': 'ht', 'down': 'ht'}, full=True)],
+        {'h': 'minecraft:block/honey_block_side', 'ht': 'minecraft:block/honey_block_top'})
+
+# ═══════════════════ Вказівник ═══════════════════
+# Стовп: центр (8, ·, 8), низ на землі (y=0), висота ~1.8 блока.
+files['assets/khutir/models/travel/signpost_post.json'] = jdump({
+    'textures': {'log': 'minecraft:block/stripped_spruce_log', 'cap': 'minecraft:block/spruce_planks',
+                 'stone': 'minecraft:block/cobblestone', 'particle': 'minecraft:block/stripped_spruce_log'},
+    'elements': [
+        cube((6.5, 0, 6.5), (9.5, 28, 9.5), 'log', 1),
+        cube((6, 28, 6), (10, 29.5, 10), 'cap', 1),
+        cube((5, 0, 5), (11, 1.5, 11), 'stone', 1),
+    ],
+    'display': {'gui': {'rotation': [20, 45, 0], 'translation': [0, -3, 0], 'scale': [0.5, 0.5, 0.5]},
+                'ground': {'scale': [0.3, 0.3, 0.3]},
+                'thirdperson_righthand': {'rotation': [0, 45, 0], 'translation': [0, -2, 2], 'scale': [0.35, 0.35, 0.35]},
+                'firstperson_righthand': {'rotation': [0, 45, 0], 'translation': [0, -3, 0], 'scale': [0.35, 0.35, 0.35]}},
+})
+# Дошка-стрілка: проходить крізь стовп, вістря — у бік −Z (у грі −Z моделі = напрям, куди «дивиться» сутність).
+# Центр висоти дошки — y=9.
+arrow = [cube((7.3, 6, -4), (8.7, 12, 10.5), 'board', 1)]
+for i, z in enumerate((-5, -6, -7, -8, -9)):
+    d = 0.5 * (i + 1)
+    arrow.append(cube((7.3, 6 + d, z), (8.7, 12 - d, z + 1), 'board', 1))
+arrow.append(cube((7.2, 6, 9.8), (8.8, 12, 10.6), 'edge', 1))
+files['assets/khutir/models/travel/signpost_arrow.json'] = jdump({
+    'textures': {'board': 'minecraft:block/oak_planks', 'edge': 'minecraft:block/stripped_oak_log',
+                 'particle': 'minecraft:block/oak_planks'},
+    'elements': arrow,
+})
+model_item('display:signpost_post', 'travel/signpost_post')
+model_item('display:signpost_arrow', 'travel/signpost_arrow')
+# іконка предмета: стовп із двома стрілками
+files['assets/khutir/models/travel/signpost_icon.json'] = jdump({
+    'textures': {'log': 'minecraft:block/stripped_spruce_log', 'cap': 'minecraft:block/spruce_planks',
+                 'board': 'minecraft:block/oak_planks', 'particle': 'minecraft:block/oak_planks'},
+    'elements': [
+        cube((6.5, -8, 6.5), (9.5, 22, 9.5), 'log', 1),
+        cube((6, 22, 6), (10, 23.5, 10), 'cap', 1),
+        cube((7.3, 15, -4), (8.7, 20, 10.5), 'board', 1),
+        cube((7.3, 15.5, -5.5), (8.7, 19.5, -4), 'board', 1),
+        cube((5.5, 8, 7.3), (20, 13, 8.7), 'board', 1),
+        cube((20, 8.5, 7.3), (21.5, 12.5, 8.7), 'board', 1),
+    ],
+    'display': {'gui': {'rotation': [20, 30, 0], 'translation': [0, -1, 0], 'scale': [0.55, 0.55, 0.55]},
+                'ground': {'scale': [0.35, 0.35, 0.35]},
+                'fixed': {'scale': [0.55, 0.55, 0.55]},
+                'thirdperson_righthand': {'rotation': [0, 45, 0], 'translation': [0, 0, 2], 'scale': [0.4, 0.4, 0.4]},
+                'firstperson_righthand': {'rotation': [0, 45, 0], 'translation': [0, 0, 0], 'scale': [0.4, 0.4, 0.4]},
+                'firstperson_lefthand': {'rotation': [0, 225, 0], 'translation': [0, 0, 0], 'scale': [0.4, 0.4, 0.4]}},
+})
+model_item('travel:signpost', 'travel/signpost_icon')
+
+# ═══════════════════ Дошка оголошень ═══════════════════
+PAPER = [
+    "................",
+    ".WWWWWWWWWWWWWW.",
+    ".WWWWWRRWWWWWWW.",
+    ".WWWWWRRWWWWWWW.",
+    ".WWWWWWWWWWWWWW.",
+    ".WLLLLLLLLLLLWW.",
+    ".WWWWWWWWWWWWWW.",
+    ".WLLLLLLLLLWWWW.",
+    ".WWWWWWWWWWWWWW.",
+    ".WLLLLLLLLLLLLW.",
+    ".WWWWWWWWWWWWWW.",
+    ".WLLLLLLWWWWWWW.",
+    ".WWWWWWWWWWWWWW.",
+    ".WWWWWWWWWLLLLW.",
+    ".WWWWWWWWWWWWWW.",
+    "................",
+]
+add_texture('block/notice_paper', grid(PAPER, dict(W='#efe6cf', L='#6b5a45', R='#b8322c')))
+add_texture('block/notice_paper_done', grid(PAPER, dict(W='#d9e8c8', L='#6b5a45', R='#3f8f3a')))
+# Стоїть на двох ніжках; лицем до −Z (у грі — до гравця, що ставив). Ширина 1 блок, висота ~1.9.
+def board_model(notes):
+    el = [
+        cube((0.5, 0, 7), (2.5, 30, 9), 'post', 1),
+        cube((13.5, 0, 7), (15.5, 30, 9), 'post', 1),
+        cube((-0.5, 12, 7.2), (16.5, 28, 8.8), 'panel', 1),
+        # рамка
+        cube((-1, 27.5, 6.6), (17, 28.7, 9.4), 'frame', 1),
+        cube((-1, 11.3, 6.6), (17, 12.5, 9.4), 'frame', 1),
+        # дашок
+        cube((-2, 28.7, 5.2), (18, 29.7, 10.8), 'roof', 1),
+        cube((-1.5, 29.7, 6.2), (17.5, 30.7, 9.8), 'roof', 1),
+    ]
+    spots = [(1.0, 18.4), (6.4, 20.2), (11.4, 17.8), (3.2, 13.2), (9.6, 13.0)]
+    for i, (x, y) in enumerate(spots[:notes]):
+        el.append(cube((x, y, 7.0), (x + 4.4, y + 5.6, 7.2), {'north': 'paper', 'south': 'paper', 'east': 'paper',
+                       'west': 'paper', 'up': 'paper', 'down': 'paper'}, full=True))
+        el.append(cube((x + 2, y + 4.4, 6.8), (x + 2.6, y + 5.0, 7.0), 'pin', 1))
+    m = {'textures': {'post': 'minecraft:block/spruce_log', 'panel': 'minecraft:block/spruce_planks',
+                      'frame': 'minecraft:block/stripped_dark_oak_log', 'roof': 'minecraft:block/dark_oak_planks',
+                      'paper': 'khutir:block/notice_paper', 'pin': 'minecraft:block/red_concrete',
+                      'particle': 'minecraft:block/spruce_planks'},
+         'elements': el,
+         'display': {'gui': {'rotation': [15, 20, 0], 'translation': [0, -3.5, 0], 'scale': [0.48, 0.48, 0.48]},
+                     'ground': {'scale': [0.3, 0.3, 0.3]},
+                     'fixed': {'scale': [0.5, 0.5, 0.5]},
+                     'thirdperson_righthand': {'rotation': [0, 0, 0], 'translation': [0, -2, 2], 'scale': [0.3, 0.3, 0.3]},
+                     'firstperson_righthand': {'rotation': [0, 20, 0], 'translation': [0, -3, 0], 'scale': [0.3, 0.3, 0.3]},
+                     'firstperson_lefthand': {'rotation': [0, 200, 0], 'translation': [0, -3, 0], 'scale': [0.3, 0.3, 0.3]}}}
+    return m
+for n in range(0, 6):
+    files[f'assets/khutir/models/villagers/board_{n}.json'] = jdump(board_model(n))
+    model_item(f'display:board_{n}', f'villagers/board_{n}')
+model_item('villagers:board', 'villagers/board_3')
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

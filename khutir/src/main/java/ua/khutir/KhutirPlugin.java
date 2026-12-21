@@ -22,6 +22,7 @@ public final class KhutirPlugin extends JavaPlugin implements TabCompleter {
     public void onEnable() {
         saveDefaultConfig();
         Keys.init(this);
+        ua.khutir.core.Furniture.init(this);
         DataStore core = data("core");
         if (!core.get().isSet("epoch")) {
             core.get().set("epoch", System.currentTimeMillis());

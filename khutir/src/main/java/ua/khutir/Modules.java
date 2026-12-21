@@ -18,9 +18,12 @@ final class Modules {
         m.add(new ua.khutir.fishing.FishingModule(p));
         m.add(new ua.khutir.animals.BeesModule(p));
         m.add(new ua.khutir.animals.PandaModule(p));
+        m.add(new ua.khutir.animals.TroughModule(p));
+        m.add(new ua.khutir.decor.JarsModule(p));
         m.add(new ua.khutir.travel.TrailsModule(p));
         m.add(new ua.khutir.travel.MinecartsModule(p));
         m.add(new ua.khutir.travel.SailsModule(p));
+        m.add(new ua.khutir.travel.SignpostsModule(p));
         m.add(new ua.khutir.items.AnvilModule(p));
         m.add(new ua.khutir.items.ItemHistoryModule(p));
         m.add(new ua.khutir.danger.SmartMobsModule(p));
@@ -35,5 +38,6 @@ final class Modules {
         m.add(new ua.khutir.world.TreasureMapsModule(p));
         m.add(new ua.khutir.villagers.GrowingVillagesModule(p));
         m.add(new ua.khutir.villagers.CaravansModule(p));
+        m.add(new ua.khutir.villagers.NoticeBoardModule(p));
     }
 }
