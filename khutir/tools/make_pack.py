@@ -782,6 +782,83 @@ for n in range(0, 6):
     model_item(f'display:board_{n}', f'villagers/board_{n}')
 model_item('villagers:board', 'villagers/board_3')
 
+# ═══════════════════ Карти ═══════════════════
+# Текстура 32×32, сама карта 22×30. У руці власника й в інвентарі видно масть, збоку й на землі — сорочку.
+GLYPH = {
+    '2': ['.###.', '#...#', '....#', '..##.', '.#...', '#....', '#####'],
+    '3': ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+    '4': ['#..#.', '#..#.', '#..#.', '#####', '...#.', '...#.', '...#.'],
+    '5': ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+    '6': ['.###.', '#....', '#....', '####.', '#...#', '#...#', '.###.'],
+    '7': ['#####', '....#', '...#.', '...#.', '..#..', '..#..', '..#..'],
+    '8': ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+    '9': ['.###.', '#...#', '#...#', '.####', '....#', '....#', '.###.'],
+    '10': ['#..###', '#..#.#', '#..#.#', '#..#.#', '#..#.#', '#..#.#', '#..###'],
+    'j': ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+    'q': ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.##.#'],
+    'k': ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+    'a': ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+}
+SUIT = {
+    's': ['.....#.....', '....###....', '...#####...', '..#######..', '.#########.', '###########', '###########', '####.#.####', '.##..#..##.', '....###....', '...#####...'],
+    'h': ['.###...###.', '#####.#####', '###########', '###########', '###########', '.#########.', '..#######..', '...#####...', '....###....', '.....#.....', '...........'],
+    'd': ['.....#.....', '....###....', '...#####...', '..#######..', '.#########.', '###########', '.#########.', '..#######..', '...#####...', '....###....', '.....#.....'],
+    'c': ['....###....', '...#####...', '...#####...', '....###....', '.###.#.###.', '###########', '###########', '.###.#.###.', '.....#.....', '....###....', '...#####...'],
+}
+def card_base(fill, edge):
+    im = Image.new('RGBA', (32, 32), (0, 0, 0, 0))
+    for y in range(1, 31):
+        for x in range(5, 27):
+            if (x in (5, 26)) and (y in (1, 30)): continue
+            im.putpixel((x, y), hexc(edge if x in (5, 26) or y in (1, 30) else fill))
+    return im
+def stamp(im, rows, x0, y0, col, k=1):
+    for y, r in enumerate(rows):
+        for x, ch in enumerate(r):
+            if ch == '#':
+                for dx in range(k):
+                    for dy in range(k): im.putpixel((x0 + x * k + dx, y0 + y * k + dy), hexc(col))
+back = card_base('#f4efe2', '#8a8272')
+for y in range(3, 29):
+    for x in range(7, 25):
+        d = abs(x - 15.5) + abs(y - 15.5)
+        edge = x in (7, 24) or y in (3, 28)
+        back.putpixel((x, y), hexc('#6d1420' if edge else '#e2b04a' if d < 3.5 else '#c9384a' if (x + y) % 4 == 0 or (x - y) % 4 == 0 else '#9b2233'))
+def card_model(face):
+    """Карта на столі: лицем угору, низ карти — до гравця (−Z)."""
+    u = [2.5, 0.5, 13.5, 15.5]
+    side = {'texture': '#back', 'uv': [3, 0.6, 13, 0.9]}
+    f = {k: dict(side) for k in ('north', 'south', 'east', 'west')}
+    f['up'] = {'texture': '#face', 'uv': [u[2], u[3], u[0], u[1]]}
+    f['down'] = {'texture': '#back', 'uv': u}
+    return jdump({'textures': {'face': f'khutir:block/card/{face}', 'back': 'khutir:block/card/back', 'particle': 'khutir:block/card/back'},
+                  'elements': [{'from': [6.2, 0.02, 5.55], 'to': [9.8, 0.06, 10.45], 'faces': f}]})
+def card_texture(name, im):
+    for d in ('item', 'block'): files[f'assets/khutir/textures/{d}/card/{name}.png'] = png(im)
+    files[f'assets/khutir/models/item/card/{name}.json'] = jdump({'parent': 'minecraft:item/generated', 'textures': {'layer0': f'khutir:item/card/{name}'}})
+    files[f'assets/khutir/models/games/card_{name}.json'] = card_model(name)
+    model_item(f'display:card_{name}', f'games/card_{name}')
+card_texture('back', back)
+for s_, rows in SUIT.items():
+    for r_, g in GLYPH.items():
+        col = '#c8202f' if s_ in 'hd' else '#1d1d24'
+        im = card_base('#fdfaf0', '#c99a2e' if r_ in 'jqka' else '#8a8272')
+        stamp(im, g, 7, 3, col, 2)
+        stamp(im, rows, 14, 18, col)
+        card_texture(r_ + s_, im)
+        files[f'assets/khutir/items/card/{r_ + s_}.json'] = jdump({'model': {
+            'type': 'minecraft:select', 'property': 'minecraft:display_context',
+            'cases': [{'when': ['gui', 'firstperson_righthand', 'firstperson_lefthand', 'fixed'],
+                       'model': {'type': 'minecraft:model', 'model': f'khutir:item/card/{r_ + s_}'}}],
+            'fallback': {'type': 'minecraft:model', 'model': 'khutir:item/card/back'}}})
+# колода: стос карт сорочкою до нас
+deck = Image.new('RGBA', (32, 32), (0, 0, 0, 0))
+for i in range(4, 0, -1):
+    deck.alpha_composite(card_base('#f4efe2' if i % 2 else '#d8d0bc', '#8a8272'), (i - 1, 0))
+deck.alpha_composite(back, (0, 0), (2, 0))
+files['assets/khutir/textures/item/cards/deck.png'] = png(deck)
+flat_item('cards:deck', ['khutir:item/cards/deck'])
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

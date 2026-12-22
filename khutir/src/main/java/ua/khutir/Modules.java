@@ -20,6 +20,7 @@ final class Modules {
         m.add(new ua.khutir.animals.PandaModule(p));
         m.add(new ua.khutir.animals.TroughModule(p));
         m.add(new ua.khutir.decor.JarsModule(p));
+        m.add(new ua.khutir.games.CardsModule(p));
         m.add(new ua.khutir.travel.TrailsModule(p));
         m.add(new ua.khutir.travel.MinecartsModule(p));
         m.add(new ua.khutir.travel.SailsModule(p));

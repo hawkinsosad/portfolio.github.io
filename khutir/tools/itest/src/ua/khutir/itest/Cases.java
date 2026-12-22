@@ -253,6 +253,91 @@ final class Cases {
             for (String id : CustomItems.ids()) check(p.bukkit().performCommand("khutir give Tester " + id), "give " + id);
         }));
 
+        // ── карти ──
+        t.test("карти: роздати всім 52 без повторів, клік рахується раз", f -> {
+            FakePlayer q = t.sync(() -> new FakePlayer("Olia", f.getLocation().add(1.5, 1, 2.5)));
+            try {
+                t.ticks(25);
+                t.run(() -> { q.bukkit().getInventory().clear(); q.chat.clear(); t.hand(t.craft(Material.PAPER, Material.PAPER, Material.PAPER, Material.RED_DYE, Material.BLACK_DYE, N, N, N, N)); check(CustomItems.is(t.inHand(), "cards:deck"), "крафт"); });
+                for (int i = 0; i < 26; i++) {
+                    t.run(() -> { p.use(q.bukkit()); p.useAir(); }); // клієнт шле обидва пакети
+                    t.ticks(4);
+                    t.run(p::useAir);
+                    t.ticks(4);
+                }
+                t.run(() -> {
+                    List<String> mine = cards(p), her = cards(q);
+                    check(mine.size() == 26 && her.size() == 26, "карт: " + mine.size() + " / " + her.size());
+                    Set<String> all = new HashSet<>(mine); all.addAll(her);
+                    check(all.size() == 52, "є повтори: " + all.size());
+                    check(q.heard("Твоя карта"), "Оля не знає карти: " + q.chat);
+                    long told = p.chat.stream().filter(c -> c.contains("Твоя карта")).count();
+                    check(told == 26, "роздавач бачить чужі карти: " + told);
+                    p.useAir();
+                });
+                t.ticks(4);
+                t.run(() -> { check(p.heard("Колода порожня"), "порожня: " + p.chat); check(cards(p).size() == 26, "зайва карта"); p.sneak(true); p.useAir(); p.sneak(false); });
+                t.ticks(4);
+                t.run(() -> { check(cards(p).isEmpty() && cards(q).isEmpty(), "не зібрались"); p.useAir(); check(cards(p).size() == 1, "після тасування"); });
+            } finally { t.run(q::quit); }
+        });
+
+        t.test("карти: стіл — відкрита, сорочкою, перевернути, забрати, стос", f -> {
+            t.run(() -> { t.hand("cards:deck"); p.useTop(f, .2, 1, .2); p.useAir(); });
+            t.ticks(4);
+            t.run(() -> { check(cards(p).isEmpty() && table(t, f).size() == 1, "зі столу: " + table(t, f).size() + " " + p.chat); p.useAir(); });
+            t.ticks(4);
+            t.run(() -> { p.bukkit().getInventory().setHeldItemSlot(slot(p)); p.sneak(true); p.useTop(f, .8, 1, .8); p.sneak(false); });
+            t.ticks(4);
+            t.run(() -> {
+                check(cards(p).isEmpty(), "карта лишилась у руці");
+                Interaction down = table(t, f).stream().filter(b -> face(b).endsWith("card_back")).findFirst().orElse(null);
+                check(down != null, "немає карти сорочкою");
+                check(Math.abs(down.getX() - f.getX() - .8) < .01 && Math.abs(down.getZ() - f.getZ() - .8) < .01, "не там, де клік");
+                p.bukkit().getInventory().setHeldItemSlot(8); p.use(down);
+                check(face(down).matches("khutir:display/card_(10|[2-9jqka])[shdc]"), "не перевернулась: " + face(down));
+                String code = face(down).substring(20);
+                p.attack(down);
+                check(!down.isValid() && cards(p).equals(List.of("card:" + code)), "забрали: " + cards(p) + " було " + code);
+                // своя карта поверх тієї, що лежить
+                p.bukkit().getInventory().setHeldItemSlot(slot(p));
+            });
+            t.ticks(4);
+            t.run(() -> { Interaction low = table(t, f).getFirst(); p.use(low);
+                var l = table(t, f); check(l.size() == 2, "стос: " + l.size());
+                check(l.stream().anyMatch(b -> b.getY() > low.getY()), "верхня не вище"); });
+        });
+
+        t.test("карти: на килимі й плиті, старі зникають, стіл зламали", f -> {
+            Block c = f.getRelative(0, 1, 0), s = f.getRelative(2, 1, 0);
+            t.run(() -> { c.setType(Material.GREEN_CARPET); s.setType(Material.OAK_SLAB); t.hand("cards:deck"); p.useTop(c, .5, .0625, .5); });
+            t.ticks(4);
+            t.run(() -> p.useTop(s, .5, .5, .5));
+            t.ticks(60);
+            t.run(() -> { check(table(t, f).size() == 2, "на столі " + table(t, f).size()); s.setType(Material.AIR); });
+            t.ticks(50);
+            t.run(() -> { check(table(t, f).size() == 1, "не впала"); check(w.getNearbyEntitiesByType(Item.class, s.getLocation(), 4).size() == 1, "немає предмета"); p.sneak(true); p.useAir(); p.sneak(false); });
+            t.ticks(4);
+            t.run(() -> { check(table(t, f).isEmpty() && w.getNearbyEntitiesByType(Item.class, s.getLocation(), 6).isEmpty(), "тасування не зібрало");
+                check(w.getNearbyEntitiesByType(ItemDisplay.class, s.getLocation(), 6).isEmpty(), "моделі лишились");
+                t.denyInteract = true; try { p.useTop(c, .5, .0625, .5); } finally { t.denyInteract = false; }
+                check(table(t, f).isEmpty(), "ігнорує захист"); });
+        });
+
+        t.test("карти: з незавантаженого чанка й після reload", f -> {
+            t.run(() -> { t.hand("cards:deck"); p.useTop(f, .5, 1, .5); });
+            t.ticks(4);
+            t.run(() -> { p.useAir(); p.bukkit().setOp(true); });
+            t.ticks(4);
+            t.run(() -> { ItemStack stash = null; for (ItemStack i : p.bukkit().getInventory().getContents()) if (i != null && CustomItems.id(i).startsWith("card:")) stash = i.clone();
+                Block ch = f.getRelative(2, 1, 0); ch.setType(Material.CHEST); ((Chest) ch.getState(false)).getInventory().setItem(0, stash);
+                p.sneak(true); p.useAir(); p.sneak(false); p.bukkit().performCommand("khutir reload");
+                // карта зі скрині лишилась зі старої роздачі
+                p.bukkit().getInventory().setItem(5, stash); p.bukkit().getInventory().setHeldItemSlot(5); });
+            t.ticks(4);
+            t.run(() -> { p.useTop(f, .3, 1, .3); check(table(t, f).isEmpty() && cards(p).isEmpty(), "стара карта грає"); check(p.heard("старої роздачі"), "без пояснення: " + p.chat); p.bukkit().getInventory().setHeldItemSlot(0); });
+        });
+
         // ── старіші модулі ──
 
         t.test("усі рецепти плагіна справді крафтяться", f -> t.run(() -> {
@@ -392,6 +477,22 @@ final class Cases {
             t.run(() -> { check(p.heard("зайшов"), "не скінчився"); p.bukkit().setInvulnerable(false); });
         });
     }
+
+    private static List<String> cards(FakePlayer p) {
+        List<String> l = new ArrayList<>();
+        for (ItemStack i : p.bukkit().getInventory().getContents()) { String id = CustomItems.id(i); if (id != null && id.startsWith("card:")) l.add(id); }
+        return l;
+    }
+    private static int slot(FakePlayer p) {
+        for (int i = 0; i < 9; i++) { String id = CustomItems.id(p.bukkit().getInventory().getItem(i)); if (id != null && id.startsWith("card:")) return i; }
+        throw new AssertionError("немає карти в руках");
+    }
+    private static List<Interaction> table(ITest t, Block f) {
+        List<Interaction> l = new ArrayList<>();
+        for (Entity e : t.world().getNearbyEntities(f.getLocation(), 6, 6, 6)) if ("card".equals(Furniture.kind(e))) l.add((Interaction) e);
+        return l;
+    }
+    private static String face(Interaction b) { return ITest.model((ItemDisplay) Furniture.part(b, "card")); }
 
     /** Кожен рецепт плагіна є в книзі окремою кнопкою, а клік по ньому дає на верстаку саме цей предмет. */
     private static void book(ITest t, FakePlayer p, Block floor) throws Exception {

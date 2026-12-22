@@ -93,6 +93,17 @@ final class FakePlayer {
                 new BlockHitResult(hit, Direction.valueOf(f.name()), new BlockPos(b.getX(), b.getY(), b.getZ()), false), seq++));
     }
 
+    /** ПКМ «у повітря» — клієнт шле це й одразу після ПКМ по блоку чи гравцю, якщо там нічого не сталося. */
+    void useAir() {
+        nms.connection.handleUseItem(new ServerboundUseItemPacket(InteractionHand.MAIN_HAND, seq++, 0f, -80f));
+    }
+
+    /** ПКМ по верху блоку в точці dx, dz на висоті h. */
+    void useTop(Block b, double dx, double h, double dz) {
+        nms.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
+                new BlockHitResult(new Vec3(b.getX() + dx, b.getY() + h, b.getZ() + dz), Direction.UP, new BlockPos(b.getX(), b.getY(), b.getZ()), false), seq++));
+    }
+
     /** ПКМ по сутності. */
     void use(Entity e) {
         nms.connection.handleInteract(new ServerboundInteractPacket(e.getEntityId(), InteractionHand.MAIN_HAND, new Vec3(0, .3, 0), bukkit().isSneaking()));

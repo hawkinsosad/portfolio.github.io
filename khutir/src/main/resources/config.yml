@@ -155,6 +155,10 @@ jars:
 signposts:
   enabled: true
 
+# ── Колода карт ──
+cards:
+  enabled: true
+
 # ── Стежки ──
 trails:
   enabled: true
