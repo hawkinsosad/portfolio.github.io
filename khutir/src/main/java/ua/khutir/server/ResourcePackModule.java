@@ -101,10 +101,41 @@ public final class ResourcePackModule extends Module {
         String host = sec().getString("public-address", "");
         if (host.isBlank()) {
             InetSocketAddress vh = p.getVirtualHost();
-            host = vh != null ? vh.getHostString() : plugin.getServer().getIp();
+            host = vh == null ? null : cleanHost(vh.getHostString());
+            if (host == null) host = cleanHost(plugin.getServer().getIp());
         }
         if (host == null || host.isBlank()) host = "localhost";
+        if (host.indexOf(':') >= 0 && !host.startsWith("[")) host = "[" + host + "]"; // IPv6
         return "http://" + host + ":" + sec().getInt("port", 8765) + "/khutir-" + ResourcePack.sha1Hex().substring(0, 8) + ".zip";
+    }
+
+    /**
+     * Адреса, яку назвав клієнт, без службових хвостів. Деякі клієнти й лаунчери шлють
+     * "ім'я?_o=192.168.1.5%3A25565" (після _o — те, що гравець справді ввів; йому й віримо).
+     * null — придатної адреси немає.
+     */
+    public static String cleanHost(String raw) {
+        if (raw == null) return null;
+        String h = raw;
+        int cut = h.indexOf(0);
+        if (cut >= 0) h = h.substring(0, cut);
+        int q = h.indexOf('?');
+        if (q >= 0) {
+            for (String kv : h.substring(q + 1).split("&")) {
+                if (!kv.startsWith("_o=")) continue;
+                String typed;
+                try {
+                    typed = java.net.URLDecoder.decode(kv.substring(3), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                String ok = cleanHost(typed.replaceFirst("^([^:]+):\\d+$", "$1"));
+                if (ok != null) return ok;
+            }
+            h = h.substring(0, q);
+        }
+        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        return h.matches("[\\p{L}\\p{N}._-]+|\\[?[0-9a-fA-F:.]*:[0-9a-fA-F:.]*]?") ? h : null;
     }
 
     private void send(Player p) {

@@ -35,6 +35,9 @@ final class FakePlayer {
     final List<String> chat = new CopyOnWriteArrayList<>();
     /** Те, що показала б книга рецептів у клієнті. */
     final Map<Integer, net.minecraft.world.item.crafting.display.RecipeDisplayEntry> book = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Адреса, через яку «зайшов» гравець, і посилання на ресурспак, яке він отримав. */
+    static String joinedVia;
+    volatile String packUrl;
     private int seq = 1;
 
     private final class Conn extends Connection {
@@ -42,6 +45,7 @@ final class FakePlayer {
             super(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel();
             address = new InetSocketAddress("127.0.0.1", 1);
+            if (joinedVia != null) virtualHost = InetSocketAddress.createUnresolved(joinedVia, 25565);
         }
         @Override public <T extends PacketListener> void setupInboundProtocol(ProtocolInfo<T> i, T l) {}
         @Override public void setupOutboundProtocol(ProtocolInfo<?> i) {}
@@ -57,6 +61,7 @@ final class FakePlayer {
             case ClientboundSetActionBarTextPacket c -> chat.add(plain(c.text()));
             case ClientboundKeepAlivePacket k -> later(() -> nms.connection.handleKeepAlive(new ServerboundKeepAlivePacket(k.getId())));
             case ClientboundPlayerPositionPacket t -> later(() -> nms.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(t.id(), nms.getX(), nms.getY(), nms.getZ(), nms.getYRot(), nms.getXRot())));
+            case ClientboundResourcePackPushPacket r -> packUrl = r.url();
             case ClientboundRecipeBookAddPacket r -> {
                 if (r.replace()) book.clear();
                 for (var e : r.entries()) book.put(e.contents().id().index(), e.contents());

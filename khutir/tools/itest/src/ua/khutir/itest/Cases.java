@@ -253,6 +253,21 @@ final class Cases {
             for (String id : CustomItems.ids()) check(p.bukkit().performCommand("khutir give Tester " + id), "give " + id);
         }));
 
+        t.test("ресурспак: посилання завантажується за будь-якої адреси входу", f -> {
+            String[][] c = {{"augusthawkins?_o=192.168.178.43%3A25565", "192.168.178.43"}, {"augusthawkins?_o=127.0.0.1%3A25565", "127.0.0.1"},
+                    {"localhost", "localhost"}, {"play.example.com.", "play.example.com"}, {"127.0.0.1\0FML3\0", "127.0.0.1"}, {"pc?x=1", "pc"}, {"::1", "::1"}, {"a b/c", null}, {"", null}};
+            for (String[] x : c) check(Objects.equals(ua.khutir.server.ResourcePackModule.cleanHost(x[0]), x[1]), x[0] + " -> " + ua.khutir.server.ResourcePackModule.cleanHost(x[0]));
+            FakePlayer.joinedVia = "augusthawkins?_o=127.0.0.1%3A25565";
+            FakePlayer[] q = new FakePlayer[1];
+            try {
+                t.run(() -> q[0] = new FakePlayer("Pack", f.getLocation().add(1.5, 1, 1.5)));
+                t.ticks(5);
+                check(q[0].packUrl != null && q[0].packUrl.startsWith("http://127.0.0.1:8765/"), "посилання: " + q[0].packUrl);
+                byte[] got; try (var in = java.net.URI.create(q[0].packUrl).toURL().openConnection(java.net.Proxy.NO_PROXY).getInputStream()) { got = in.readAllBytes(); }
+                check(Arrays.equals(got, ua.khutir.core.ResourcePack.bytes()), "скачалось не те: " + got.length);
+            } finally { FakePlayer.joinedVia = null; if (q[0] != null) t.run(q[0]::quit); }
+        });
+
         // ── карти ──
         t.test("карти: роздати всім 52 без повторів, клік рахується раз", f -> {
             FakePlayer q = t.sync(() -> new FakePlayer("Olia", f.getLocation().add(1.5, 1, 2.5)));
