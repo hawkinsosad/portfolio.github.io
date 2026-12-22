@@ -1,5 +1,6 @@
 package ua.khutir.animals;
 
+import com.destroystokyo.paper.entity.Pathfinder;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -53,6 +54,9 @@ public class TroughModule extends Module {
     public static final String ID = "farm:trough";
     private NamespacedKey troughKey, displayKey, recipeKey;
     private final Set<String> troughs = new HashSet<>();
+    /** Годівниця → тік, коли з неї знову можна їсти. */
+    private final Map<String, Integer> nextMeal = new HashMap<>();
+    private static final double REACH = 2.6;
 
     public TroughModule(KhutirPlugin plugin) {
         super(plugin);
@@ -90,7 +94,7 @@ public class TroughModule extends Module {
                 if (b != null && b.getState() instanceof Barrel barrel) updateDisplay(b, barrel.getInventory());
             }
         });
-        every(20L * Math.max(5, sec().getInt("interval-seconds", 15)), this::tick);
+        every(40, this::tick);
     }
 
     @Override
@@ -151,78 +155,97 @@ public class TroughModule extends Module {
                 && !(a instanceof Axolotl) && !(a instanceof Bee) && !a.isDead();
     }
 
+    /**
+     * Кожні 2 с: якщо годівниця «готова» (минув interval), голодні тварини йдуть до неї,
+     * а хто дійшов — їсть. Після їжі годівниця відпочиває interval секунд.
+     */
     private void tick() {
-        int radius = Math.max(2, sec().getInt("radius", 6));
-        int cap = sec().getInt("max-animals", 24);
-        int maxPairs = Math.max(1, sec().getInt("pairs-per-feeding", 2));
-        int maxBabies = Math.max(0, sec().getInt("babies-per-feeding", 3));
+        int now = plugin.getServer().getCurrentTick();
+        int interval = 20 * Math.max(5, sec().getInt("interval-seconds", 15));
         for (Iterator<String> it = troughs.iterator(); it.hasNext(); ) {
             String k = it.next();
             Block b = blockOf(k);
             if (b == null) continue;
-            if (!(b.getState() instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(troughKey)) {
+            if (!(b.getState(false) instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(troughKey)) {
                 removeDisplay(b);
+                nextMeal.remove(k);
                 it.remove();
                 continue;
             }
             Inventory inv = barrel.getInventory();
-            feed(b, inv, radius, cap, maxPairs, maxBabies);
+            if (feed(b, inv, now >= nextMeal.getOrDefault(k, 0))) nextMeal.put(k, now + interval);
             updateDisplay(b, inv);
         }
     }
 
-    private void feed(Block b, Inventory inv, int radius, int cap, int maxPairs, int maxBabies) {
-        if (inv.isEmpty()) return;
-        Location c = b.getLocation().add(0.5, 1, 0.5);
+    /**
+     * Хто дійшов — той і їсть; напарник має 30 с режиму любові, щоб наздогнати.
+     * rested = false: годівниця «відпочиває», догодовуємо лише того, на кого вже чекає пара.
+     * Повертає true, якщо хтось поїв.
+     */
+    private boolean feed(Block b, Inventory inv, boolean rested) {
+        if (inv.isEmpty()) return false;
+        int radius = Math.max(3, sec().getInt("radius", 10));
+        int cap = sec().getInt("max-animals", 24);
+        int maxPairs = Math.max(1, sec().getInt("pairs-per-feeding", 2));
+        int maxBabies = Math.max(0, sec().getInt("babies-per-feeding", 3));
+        Location c = b.getLocation().add(0.5, 0.5, 0.5);
         Map<EntityType, List<Animals>> ready = new HashMap<>();
         Map<EntityType, Integer> population = new HashMap<>();
+        Map<EntityType, Integer> inLove = new HashMap<>();
         List<Animals> babies = new ArrayList<>();
-        for (Entity e : b.getWorld().getNearbyEntities(c, radius + 6, 4, radius + 6)) {
+        for (Entity e : b.getWorld().getNearbyEntities(c, radius + 6, 5, radius + 6)) {
             if (!eligible(e)) continue;
             Animals a = (Animals) e;
             population.merge(a.getType(), 1, Integer::sum);
-            if (a.getLocation().distanceSquared(c) > radius * radius) continue;
+            if (a.getLocation().distanceSquared(c) > radius * radius || foodSlot(inv, a) < 0) continue;
             if (!a.isAdult()) babies.add(a);
-            else if (a.canBreed() && a.getLoveModeTicks() <= 0) ready.computeIfAbsent(a.getType(), t -> new ArrayList<>()).add(a);
+            else if (a.getLoveModeTicks() > 0) inLove.merge(a.getType(), 1, Integer::sum);
+            else if (a.canBreed()) ready.computeIfAbsent(a.getType(), t -> new ArrayList<>()).add(a);
         }
+        Comparator<Animals> near = Comparator.comparingDouble(a -> a.getLocation().distanceSquared(c));
         boolean ate = false;
-        int pairs = 0;
         for (Map.Entry<EntityType, List<Animals>> en : ready.entrySet()) {
-            if (population.getOrDefault(en.getKey(), 0) >= cap) continue;
             List<Animals> list = en.getValue();
-            Collections.shuffle(list);
-            for (int i = 0; i + 1 < list.size() && pairs < maxPairs; i += 2) {
-                Animals a1 = list.get(i), a2 = list.get(i + 1);
-                int slot = foodSlot(inv, a1);
-                if (slot < 0) break;
-                if (count(inv, a1) < 2) break;
-                take(inv, a1);
-                take(inv, a2);
-                a1.setLoveModeTicks(600);
-                a2.setLoveModeTicks(600);
-                for (Animals a : List.of(a1, a2))
-                    a.getWorld().spawnParticle(Particle.HEART, a.getLocation().add(0, a.getHeight() + 0.3, 0), 2, 0.3, 0.2, 0.3, 0);
-                pairs++;
+            int waiting = inLove.getOrDefault(en.getKey(), 0);
+            if (population.get(en.getKey()) >= cap) continue;
+            // скільки ще нагодувати, щоб вийшли цілі пари
+            int want = waiting % 2 == 1 ? 1 : rested && waiting == 0 ? Math.min(maxPairs * 2, list.size() / 2 * 2) : 0;
+            if (waiting == 0 && count(inv, list.getFirst()) < 2) continue;
+            list.sort(near);
+            for (Animals a : list.subList(0, Math.min(want, list.size()))) {
+                if (foodSlot(inv, a) < 0 || !come(a, c)) continue;
+                take(inv, a);
+                a.setLoveModeTicks(600);
+                a.getWorld().spawnParticle(Particle.HEART, a.getLocation().add(0, a.getHeight() + 0.3, 0), 2, 0.3, 0.2, 0.3, 0);
                 ate = true;
             }
         }
-        int fed = 0;
-        Collections.shuffle(babies);
-        for (Animals a : babies) {
-            if (fed >= maxBabies) break;
-            if (foodSlot(inv, a) < 0) continue;
+        if (!rested) babies.clear();
+        babies.sort(near);
+        for (Animals a : babies.subList(0, Math.min(maxBabies, babies.size()))) {
+            if (foodSlot(inv, a) < 0 || !come(a, c)) continue;
             take(inv, a);
             // як годування рукою: −10% часу, що лишився до дорослості
-            int age = a.getAge();
-            a.setAge(age + (int) Math.max(1, -age * 0.1));
+            a.setAge(a.getAge() + (int) Math.max(1, -a.getAge() * 0.1));
             a.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, a.getLocation().add(0, a.getHeight(), 0), 3, 0.25, 0.2, 0.25, 0);
-            fed++;
             ate = true;
         }
         if (ate) {
-            b.getWorld().playSound(c, Sound.ENTITY_GENERIC_EAT, 0.8f, 0.9f);
-            b.getWorld().spawnParticle(Particle.ITEM, c.clone().add(0, 0.1, 0), 6, 0.3, 0.05, 0.3, 0.02, ItemStack.of(Material.WHEAT));
+            Location top = b.getLocation().add(0.5, 1.2, 0.5);
+            b.getWorld().playSound(top, Sound.ENTITY_GENERIC_EAT, 0.8f, 0.9f);
+            b.getWorld().spawnParticle(Particle.ITEM, top, 6, 0.3, 0.05, 0.3, 0.02, ItemStack.of(Material.WHEAT));
         }
+        return ate;
+    }
+
+    /** true — тварина вже біля годівниці. Інакше веде її туди, якщо є прохід (за чужим парканом не юрмляться). */
+    private static boolean come(Animals a, Location trough) {
+        if (a.getLocation().distanceSquared(trough) <= REACH * REACH) return true;
+        Pathfinder.PathResult path = a.getPathfinder().findPath(trough);
+        if (path == null || path.getFinalPoint() == null) return false;
+        if (path.getFinalPoint().distanceSquared(trough) <= REACH * REACH) a.getPathfinder().moveTo(path, 1.1);
+        return false;
     }
 
     private static int foodSlot(Inventory inv, Animals a) {

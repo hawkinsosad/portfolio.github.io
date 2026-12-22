@@ -1,0 +1,5 @@
+name: KhutirITest
+version: '1'
+main: ua.khutir.itest.ITest
+api-version: '26.4'
+depend: [Khutir]

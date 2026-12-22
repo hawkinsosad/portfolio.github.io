@@ -79,10 +79,10 @@ public class SignpostsModule extends Module {
         Msg.def("signpost-full", "<gray>Більше трьох стрілок не влізе. <white>Shift+ПКМ</white> порожньою рукою — зняти верхню.");
         Msg.def("signpost-other-world", "<gray>Цей компас веде в інший світ — стрілка туди не покаже.");
         Msg.def("signpost-here", "<gray>Ціль компаса — просто тут.");
-        Msg.def("signpost-added", "<green>Стрілка «<white><name></white>» — <dist> блоків.");
+        Msg.def("signpost-added", "<green>Стрілка «<white><name></white>» — <dist> бл.");
         Msg.def("signpost-removed", "<gray>Стрілку «<name>» знято.");
         Msg.def("signpost-empty", "<gray>На вказівнику ще немає стрілок. ПКМ <white>компасом</white> — додати.");
-        Msg.def("signpost-line", "<gold>➤ <white><name></white> <gray>— <dist> блоків, <dir>");
+        Msg.def("signpost-line", "<gold>➤ <white><name></white> <gray>— <dist> бл., <dir>");
 
         CustomItems.register(ID, () -> CustomItems.build(Material.IRON_NUGGET, ID, "<gold>Вказівник", "oak_sign", 16, List.of(
                 "<gray>Постав на землю. ПКМ <white>компасом</white> по вказівнику —",
@@ -96,7 +96,7 @@ public class SignpostsModule extends Module {
         List<Material> signs = new ArrayList<>();
         for (Material m : Material.values()) {
             String n = m.name();
-            if (m.isItem() && !m.isLegacy() && n.endsWith("_SIGN") && !n.contains("HANGING") && !n.contains("WALL")) signs.add(m);
+            if (!m.isLegacy() && m.isItem() && n.endsWith("_SIGN") && !n.contains("HANGING") && !n.contains("WALL")) signs.add(m);
         }
         ShapedRecipe r = new ShapedRecipe(recipeKey, CustomItems.create(ID));
         r.shape("N", "S", "S");
@@ -124,7 +124,7 @@ public class SignpostsModule extends Module {
     @EventHandler(priority = EventPriority.HIGH)
     public void onPlace(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND || e.getAction() != Action.RIGHT_CLICK_BLOCK || !CustomItems.is(e.getItem(), ID)) return;
-        Location at = Furniture.spot(e, 0.4);
+        Location at = Furniture.spot(e, 0.4, 2);
         if (at == null) return;
         e.setCancelled(true);
         Player p = e.getPlayer();

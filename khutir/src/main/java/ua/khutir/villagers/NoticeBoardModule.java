@@ -2,6 +2,7 @@ package ua.khutir.villagers;
 
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -106,10 +107,10 @@ public class NoticeBoardModule extends Module {
         Msg.def("board-no-village", "<gray>Поруч немає села — оголошень ніхто не пише. Постав дошку біля дзвону.");
         Msg.def("board-gave", "<green>Віддано <white><n></white> шт. <gray>(<have>/<need>)");
         Msg.def("board-nothing", "<gray>У тебе немає потрібного.");
-        Msg.def("board-done", "<gold>📌 Оголошення виконано: <white><task></white>. Нагорода — <green><reward> смарагдів</green> на <n> людей.");
-        Msg.def("board-all-done", "<gold>📌 Усі оголошення села виконано! Жителі дякують — бонус по <green><bonus></green> смарагдів кожному, хто допомагав.");
-        Msg.def("board-paid", "<green>📌 Тобі за оголошення: <white><n></white> смарагдів.");
-        Msg.def("board-pending", "<green>📌 Поки тебе не було, тобі заплатили за оголошення: <white><n></white> смарагдів.");
+        Msg.def("board-task-done", "<gold>📌 Оголошення виконано: <white><task></white>. Нагорода — <green><reward></green>. <gray>Допомогли: <n>");
+        Msg.def("board-day-done", "<gold>📌 Усі оголошення села виконано! Жителі дякують — бонус по <green><bonus></green> кожному, хто допомагав.");
+        Msg.def("board-earned", "<green>📌 Тобі за оголошення: <white><n></white>.");
+        Msg.def("board-earned-offline", "<green>📌 Поки тебе не було, тобі заплатили за оголошення: <white><n></white>.");
 
         CustomItems.register(ID, () -> CustomItems.build(Material.IRON_NUGGET, ID, "<gold>Дошка оголошень", "oak_sign", 16, List.of(
                 "<gray>Постав у селі (біля дзвону).",
@@ -153,7 +154,7 @@ public class NoticeBoardModule extends Module {
             later(40, () -> {
                 if (!p.isOnline()) return;
                 giveEmeralds(p, n);
-                Msg.send(p, "board-pending", "n", String.valueOf(n));
+                Msg.send(p, "board-earned-offline", "n", Msg.emeralds(n));
             });
         }
     }
@@ -163,7 +164,7 @@ public class NoticeBoardModule extends Module {
     @EventHandler(priority = EventPriority.HIGH)
     public void onPlace(PlayerInteractEvent e) {
         if (e.getHand() != EquipmentSlot.HAND || e.getAction() != Action.RIGHT_CLICK_BLOCK || !CustomItems.is(e.getItem(), ID)) return;
-        Location at = Furniture.spot(e, 0.7);
+        Location at = Furniture.spot(e, 0.7, 2);
         if (at == null) return;
         e.setCancelled(true);
         Player p = e.getPlayer();
@@ -365,7 +366,7 @@ public class NoticeBoardModule extends Module {
             im.customName(Msg.item(ok ? "<green>✔ Виконано: <white>" + what : "<yellow>Принесіть " + what));
             List<Component> lore = new ArrayList<>();
             lore.add(Msg.item("<gray>Зібрано: <white>" + Math.min(t.getInt("have"), t.getInt("need")) + "/" + t.getInt("need")));
-            lore.add(Msg.item("<gray>Нагорода: <green>" + t.getInt("reward") + " смарагдів"));
+            lore.add(Msg.item("<gray>Нагорода: <green>" + Msg.emeralds(t.getInt("reward"))));
             lore.add(Msg.item("<dark_gray>ділиться між усіма, хто носив"));
             ConfigurationSection c = t.getConfigurationSection("by");
             if (c != null && !c.getKeys(false).isEmpty()) {
@@ -388,7 +389,7 @@ public class NoticeBoardModule extends Module {
         ItemMeta cm = info.getItemMeta();
         cm.customName(Msg.item("<gold>Нові оголошення — завтра"));
         cm.lore(List.of(Msg.item("<gray>Виконай усі — і жителі дадуть бонус"),
-                Msg.item("<gray>кожному, хто допомагав: <green>" + sec().getInt("all-done-bonus", 2) + " смарагди")));
+                Msg.item("<gray>кожному, хто допомагав: <green>" + Msg.emeralds(sec().getInt("all-done-bonus", 2)))));
         info.setItemMeta(cm);
         inv.setItem(22, info);
         if (menu.box != null && menu.box.isValid())
@@ -432,13 +433,27 @@ public class NoticeBoardModule extends Module {
         if (e.getInventory().getHolder(false) instanceof BoardMenu) e.setCancelled(true);
     }
 
-    /** Забрати до max штук матеріалу (лише звичайні предмети, без власних назв/моделей плагіна). */
-    private static int takeFrom(Player p, Material m, int max) {
+    /**
+     * Чи підходить предмет: звичайний, без імені й зачарувань (щоб не забрати чиюсь пам'ятну річ).
+     * Місцева риба (окунь, плітка…) теж рахується, а зважені трофеї — ні. Яйця — будь-якого кольору.
+     */
+    private boolean fits(ItemStack it, Material m) {
+        if (Items.isEmpty(it)) return false;
+        boolean type = it.getType() == m || m == Material.EGG && it.getType().name().endsWith("_EGG") && !it.getType().name().contains("SPAWN")
+                && Tag.ITEMS_EGGS.isTagged(it.getType());
+        if (!type) return false;
+        String id = CustomItems.id(it);
+        if (id != null) return id.startsWith("fish:") && !it.getPersistentDataContainer().has(key("fish_weight"));
+        return !it.hasItemMeta() || !it.getItemMeta().hasCustomName() && !it.getItemMeta().hasEnchants();
+    }
+
+    /** Забрати до max підхожих штук. */
+    private int takeFrom(Player p, Material m, int max) {
         int took = 0;
         ItemStack[] c = p.getInventory().getStorageContents();
         for (int i = 0; i < c.length && took < max; i++) {
             ItemStack it = c[i];
-            if (Items.isEmpty(it) || it.getType() != m || CustomItems.isCustom(it)) continue;
+            if (!fits(it, m)) continue;
             int n = Math.min(it.getAmount(), max - took);
             it.setAmount(it.getAmount() - n);
             p.getInventory().setItem(i, it.getAmount() <= 0 ? null : it);
@@ -453,10 +468,11 @@ public class NoticeBoardModule extends Module {
         ConfigurationSection c = t.getConfigurationSection("by");
         if (c != null) for (String k : c.getKeys(false)) by.put(k, c.getInt(k));
         pay(split(reward, by));
-        String task = t.getInt("need") + " × <lang:" + m.translationKey() + ">";
+        Component task = Component.text(t.getInt("need") + " × ").append(Component.translatable(m.translationKey()));
         Location at = menu.box != null && menu.box.isValid() ? menu.box.getLocation() : null;
         for (Player p : (at == null ? plugin.getServer().getOnlinePlayers() : at.getNearbyPlayers(64)))
-            Msg.send(p, "board-done", "task", task, "reward", String.valueOf(reward), "n", String.valueOf(by.size()));
+            Msg.sendWith(p, "board-task-done", Placeholder.component("task", task), Placeholder.unparsed("reward", Msg.emeralds(reward)),
+                    Placeholder.unparsed("n", String.valueOf(by.size())));
         if (at != null) at.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, at.clone().add(0, 1.2, 0), 12, 0.5, 0.5, 0.5, 0);
         History.first("notice-board", "📌", "На дошці оголошень уперше виконали доручення жителів.");
 
@@ -475,7 +491,7 @@ public class NoticeBoardModule extends Module {
             for (String h : helpers) pays.put(h, bonus);
             if (bonus > 0) pay(pays);
             for (Player p : (at == null ? plugin.getServer().getOnlinePlayers() : at.getNearbyPlayers(64)))
-                Msg.send(p, "board-all-done", "bonus", String.valueOf(bonus));
+                Msg.send(p, "board-day-done", "bonus", Msg.emeralds(bonus));
             if (at != null) for (Villager v : at.getNearbyEntitiesByType(Villager.class, 32))
                 v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, v.getLocation().add(0, 2, 0), 5, 0.3, 0.3, 0.3, 0);
         }
@@ -506,7 +522,7 @@ public class NoticeBoardModule extends Module {
             Player p = Bukkit.getPlayer(UUID.fromString(en.getKey()));
             if (p != null) {
                 giveEmeralds(p, n);
-                Msg.send(p, "board-paid", "n", String.valueOf(n));
+                Msg.send(p, "board-earned", "n", Msg.emeralds(n));
             } else {
                 String path = "pending." + en.getKey();
                 db().set(path, db().getInt(path, 0) + n);

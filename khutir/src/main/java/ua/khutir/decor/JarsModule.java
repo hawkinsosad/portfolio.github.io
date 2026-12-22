@@ -1,6 +1,7 @@
 package ua.khutir.decor;
 
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -10,9 +11,11 @@ import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Levelled;
+import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Bee;
 import org.bukkit.entity.Cod;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.MagmaCube;
@@ -33,6 +36,7 @@ import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 import org.bukkit.Tag;
+import org.bukkit.persistence.PersistentDataType;
 import ua.khutir.KhutirPlugin;
 import ua.khutir.Msg;
 import ua.khutir.core.CustomItems;
@@ -65,7 +69,7 @@ public class JarsModule extends Module {
         NAMES.put("jar_firefly", "<yellow>Банка зі світлячками");
         for (int i = 1; i <= 4; i++) NAMES.put("jar_honey_" + i, "<gold>Банка меду <gray>(" + i + "/4)");
     }
-    private NamespacedKey recipeKey;
+    private NamespacedKey recipeKey, entityKey;
 
     public JarsModule(KhutirPlugin plugin) {
         super(plugin);
@@ -94,6 +98,7 @@ public class JarsModule extends Module {
                     v.startsWith("jar_honey") ? "honey_bottle" : "glass_bottle", 16, lore));
         }
 
+        entityKey = key("jar_entity");
         recipeKey = key("jar_recipe");
         ItemStack out = CustomItems.create(P + "jar");
         out.setAmount(2);
@@ -157,9 +162,10 @@ public class JarsModule extends Module {
         };
         if (got == null) return;
         e.setCancelled(true);
+        ItemStack jar = jarItem(got, remember(t));
         t.remove();
         Items.consumeOne(p);
-        Items.give(p, CustomItems.create(P + got));
+        Items.give(p, jar);
         p.playSound(p.getLocation(), Sound.ITEM_BOTTLE_FILL, 1f, 1.2f);
         Msg.actionBar(p, "jar-caught");
     }
@@ -171,7 +177,7 @@ public class JarsModule extends Module {
         if (v == null) return;
         Player p = e.getPlayer();
         Block b = e.getClickedBlock();
-        if (b == null) return;
+        if (b == null || Furniture.denied(e)) return;
         // світлячки з кущика
         if (v.equals("jar") && b.getType() == Material.FIREFLY_BUSH) {
             e.setCancelled(true);
@@ -191,7 +197,7 @@ public class JarsModule extends Module {
         if (p.isSneaking() && isCreature(v)) {
             e.setCancelled(true);
             Location at = b.getRelative(e.getBlockFace()).getLocation().add(0.5, 0.1, 0.5);
-            release(v, at);
+            release(v, at, e.getItem().getPersistentDataContainer().get(entityKey, PersistentDataType.STRING));
             Items.consumeOne(p);
             Items.give(p, CustomItems.create(P + "jar"));
             p.playSound(at, Sound.ITEM_BOTTLE_EMPTY, 1f, 1.2f);
@@ -199,10 +205,12 @@ public class JarsModule extends Module {
             return;
         }
         // поставити
-        Location at = Furniture.spot(e, 0.3);
+        Location at = Furniture.spot(e, 0.3, 1);
         if (at == null) return;
         e.setCancelled(true);
         Interaction box = Furniture.spawnBox(at, 0.55f, 0.8f, KIND, v);
+        String who = e.getItem().getPersistentDataContainer().get(entityKey, PersistentDataType.STRING);
+        if (who != null) box.getPersistentDataContainer().set(entityKey, PersistentDataType.STRING, who);
         Furniture.spawnModel(box, at, v, Furniture.facing(p), "jar");
         afterChange(box, v);
         Items.consumeOne(p);
@@ -210,8 +218,30 @@ public class JarsModule extends Module {
         p.swingMainHand();
     }
 
-    private static void release(String v, Location at) {
+    /** Дані особливого звірятка: ім'я, забарвлення тропічної рибки, малеча. Звичайні не запам'ятовуємо — їхні банки складаються в стос. */
+    private static String remember(Entity t) {
+        boolean special = t instanceof TropicalFish || t.customName() != null || t instanceof Ageable a && !a.isAdult();
+        EntitySnapshot s = special ? t.createSnapshot() : null;
+        return s == null ? null : s.getAsString();
+    }
+
+    private ItemStack jarItem(String v, String who) {
+        ItemStack it = CustomItems.create(P + v);
+        if (it == null || who == null) return it;
+        it.editPersistentDataContainer(c -> c.set(entityKey, PersistentDataType.STRING, who));
+        return it;
+    }
+
+    private void release(String v, Location at, String who) {
         World w = at.getWorld();
+        if (who != null) {
+            try {
+                Bukkit.getEntityFactory().createEntitySnapshot(who).createEntity(at);
+                return;
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning("Не вдалося відновити звірятко з банки: " + ex.getMessage()); // випускаємо звичайне
+            }
+        }
         switch (v) {
             case "jar_cod" -> w.spawnEntity(at, EntityType.COD);
             case "jar_salmon" -> w.spawnEntity(at, EntityType.SALMON);
@@ -282,11 +312,12 @@ public class JarsModule extends Module {
 
     private void pickUp(Interaction box, Player p) {
         String v = Furniture.data(box);
+        String who = box.getPersistentDataContainer().get(entityKey, PersistentDataType.STRING);
         Location at = box.getLocation();
         clearLight(box);
         Furniture.remove(box);
         at.getWorld().playSound(at, Sound.BLOCK_GLASS_HIT, 1f, 1f);
-        ItemStack drop = CustomItems.create(P + v);
+        ItemStack drop = jarItem(v, who);
         if (drop == null) return;
         if (p == null) at.getWorld().dropItemNaturally(at.add(0, 0.3, 0), drop);
         else if (p.getGameMode() != GameMode.CREATIVE) Items.give(p, drop);

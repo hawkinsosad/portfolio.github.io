@@ -58,6 +58,22 @@ public final class Msg {
         to.sendMessage(MM.deserialize(cfg.getString("messages.prefix", "")).append(get(key, kv)));
     }
 
+    /** Як send, але значення — готові компоненти (напр. перекладна назва предмета). */
+    public static void sendWith(CommandSender to, String key, TagResolver... values) {
+        String raw = cfg.getString("messages." + key, DEFAULTS.getOrDefault(key, key));
+        to.sendMessage(MM.deserialize(cfg.getString("messages.prefix", "")).append(MM.deserialize(raw, values)));
+    }
+
+    /** «1 смарагд», «3 смарагди», «5 смарагдів». */
+    public static String plural(int n, String one, String few, String many) {
+        int d = n % 10, h = n % 100;
+        return n + " " + (d == 1 && h != 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many);
+    }
+
+    public static String emeralds(int n) {
+        return plural(n, "смарагд", "смарагди", "смарагдів");
+    }
+
     /** Текст для назв і описів предметів (без курсиву, який Minecraft додає за замовчуванням). */
     public static Component item(String miniMessage) {
         return MM.deserialize(miniMessage).decoration(TextDecoration.ITALIC, false);

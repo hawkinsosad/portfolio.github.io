@@ -1,0 +1,386 @@
+package ua.khutir.itest;
+
+import org.bukkit.*;
+import org.bukkit.block.*;
+import org.bukkit.block.data.Levelled;
+import org.bukkit.entity.*;
+import org.bukkit.entity.memory.MemoryKey;
+import org.bukkit.inventory.*;
+import org.bukkit.inventory.meta.*;
+import ua.khutir.core.CustomItems;
+import ua.khutir.core.Furniture;
+
+import java.util.*;
+
+import static ua.khutir.itest.ITest.check;
+
+/** Самі перевірки. */
+final class Cases {
+    static ua.khutir.KhutirPlugin plugin() { return (ua.khutir.KhutirPlugin) Bukkit.getPluginManager().getPlugin("Khutir"); }
+
+    static void all(ITest t) {
+        FakePlayer p = t.player();
+        World w = t.world();
+        Material O = Material.OAK_PLANKS, G = Material.GLASS, S = Material.STICK, N = null;
+
+        t.test("крафт: банка, вказівник, дошка, годівниця", f -> t.run(() -> {
+            check(CustomItems.is(t.craft(N, O, N, G, N, G, G, G, G), "decor:jar"), "банка");
+            check(CustomItems.is(t.craft(N, Material.OAK_SIGN, N, N, S, N, N, S, N), "travel:signpost"), "вказівник");
+            check(CustomItems.is(t.craft(O, O, O, O, Material.PAPER, O, S, N, S), "villagers:board"), "дошка");
+            check(CustomItems.is(t.craft(O, N, O, O, Material.HAY_BLOCK, O, O, O, O), "farm:trough"), "годівниця");
+            check(CustomItems.is(t.craft(N, N, N, N, Material.FISHING_ROD, N, Material.STRING, Material.BARREL, Material.STRING), "fishing:trap"), "пастка");
+        }));
+
+        t.test("банка: поставити ПКМ, забрати ЛКМ", f -> {
+            t.run(() -> { t.hand("decor:jar"); p.useOn(f, BlockFace.UP); });
+            t.ticks(3);
+            t.run(() -> {
+                Interaction b = t.box(f, "jar");
+                check(b != null, "не поставилась");
+                check(t.count("decor:jar") == 0, "банка не зникла з руки");
+                check(Furniture.parts(b).size() == 1, "немає моделі");
+                check(ITest.model((ItemDisplay) Furniture.parts(b).getFirst()).equals("khutir:display/jar"), "модель");
+                p.attack(b);
+                check(!b.isValid(), "ЛКМ не забирає");
+                check(t.count("decor:jar") == 1, "банка не повернулась");
+            });
+        });
+
+        t.test("банка: мед +1/−1 рівень, пляшечки повертаються", f -> {
+            t.run(() -> { t.hand("decor:jar"); p.useOn(f, BlockFace.UP); t.hand(ItemStack.of(Material.HONEY_BOTTLE, 5)); });
+            t.ticks(3);
+            t.run(() -> {
+                Interaction b = t.box(f, "jar");
+                for (int i = 1; i <= 5; i++) { p.use(b); check(Furniture.data(b).equals("jar_honey_" + Math.min(4, i)), i + ": " + Furniture.data(b)); }
+                check(t.count(Material.HONEY_BOTTLE) == 1 && t.count(Material.GLASS_BOTTLE) == 4, "пляшечки");
+                t.hand(ItemStack.of(Material.GLASS_BOTTLE));
+                p.use(b);
+                check(Furniture.data(b).equals("jar_honey_3"), "не набирається");
+            });
+        });
+
+        t.test("банка: іменована тропічна рибка лишається собою", f -> {
+            TropicalFish fish = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), TropicalFish.class, x -> {
+                x.setPattern(TropicalFish.Pattern.BETTY); x.setBodyColor(DyeColor.PINK); x.setPatternColor(DyeColor.LIME);
+                x.customName(net.kyori.adventure.text.Component.text("Боря"));
+            }));
+            t.run(() -> { t.hand("decor:jar"); p.use(fish); });
+            t.ticks(2);
+            t.run(() -> {
+                check(!fish.isValid(), "не зловилась");
+                check(t.count("decor:jar_tropical") == 1, "немає банки з рибкою");
+                t.hand(t.find("decor:jar_tropical").clone());
+                p.useOn(f, BlockFace.UP);
+                Interaction b = t.box(f, "jar");
+                p.attack(b);
+                p.bukkit().getInventory().setItemInMainHand(t.find("decor:jar_tropical").clone());
+                p.sneak(true);
+                p.useOn(f, BlockFace.UP);
+                var l = w.getNearbyEntitiesByType(TropicalFish.class, f.getLocation(), 5);
+                check(l.size() == 1, "випущено: " + l.size());
+                TropicalFish o = l.iterator().next();
+                check(o.getPattern() == TropicalFish.Pattern.BETTY && o.getBodyColor() == DyeColor.PINK, "інше забарвлення");
+                check(o.customName() != null, "загубилось ім'я");
+            });
+        });
+
+        t.test("банка: малий слизень, великий не влазить, бджола", f -> t.run(() -> {
+            Slime big = w.spawn(f.getLocation().add(1.5, 1, .5), Slime.class, x -> x.setSize(2));
+            Slime small = w.spawn(f.getLocation().add(.5, 1, .5), Slime.class, x -> x.setSize(1));
+            Bee bee = w.spawn(f.getLocation().add(-.5, 1, .5), Bee.class);
+            ItemStack j = CustomItems.create("decor:jar"); j.setAmount(3); t.hand(j);
+            p.use(big); p.use(small); p.use(bee);
+            check(big.isValid(), "великий зник"); check(!small.isValid() && !bee.isValid(), "не зловились");
+            check(t.count("decor:jar_slime") == 1 && t.count("decor:jar_bee") == 1 && t.count("decor:jar") == 1, "лічба");
+            big.remove();
+        }));
+
+        t.test("світлячки: вдень ні, вночі так, світло є й зникає", f -> {
+            Block bush = t.sync(() -> { Block b = f.getRelative(1, 1, 0); f.getRelative(1, 0, 0).setType(Material.GRASS_BLOCK); b.setType(Material.FIREFLY_BUSH); t.hand("decor:jar"); p.useOn(b, BlockFace.UP); return b; });
+            t.run(() -> { check(t.count("decor:jar_firefly") == 0, "спіймались удень"); w.setTime(15000); p.useOn(bush, BlockFace.UP); check(t.count("decor:jar_firefly") == 1, "вночі ні"); });
+            t.ticks(2);
+            t.run(() -> { t.hand(t.find("decor:jar_firefly").clone()); p.useOn(f, BlockFace.UP);
+                Block l = f.getRelative(0, 1, 0);
+                check(l.getBlockData() instanceof Levelled x && x.getLevel() == 10, "світла немає: " + l.getType()); });
+            t.ticks(10);
+            t.run(() -> { check(f.getRelative(0, 1, 0).getLightFromBlocks() == 10, "рівень світла " + f.getRelative(0, 1, 0).getLightFromBlocks());
+                p.attack(t.box(f, "jar")); check(f.getRelative(0, 1, 0).getType().isAir(), "світло лишилось"); });
+        });
+
+        t.test("меблі: прибрали опору — випадає предмет", f -> {
+            t.run(() -> { t.hand("decor:jar"); p.useOn(f, BlockFace.UP); f.setType(Material.AIR); });
+            t.ticks(50);
+            t.run(() -> check(t.box(f, "jar") == null && w.getNearbyEntitiesByType(Item.class, f.getLocation(), 5).size() == 1, "не випала"));
+        });
+
+        t.test("меблі: забудували блоком — не лишаються всередині", f -> {
+            t.run(() -> { t.hand("decor:jar"); p.useOn(f, BlockFace.UP); f.getRelative(0, 1, 0).setType(Material.STONE); });
+            t.ticks(50);
+            t.run(() -> check(t.box(f, "jar") == null, "банка в камені"));
+        });
+
+        t.test("меблі: захист території поважається", f -> {
+            t.run(() -> { t.denyInteract = true; try { for (String id : List.of("decor:jar", "travel:signpost", "villagers:board")) { t.hand(id); p.useOn(f, BlockFace.UP); } } finally { t.denyInteract = false; }
+                for (String k : List.of("jar", "signpost", "board")) check(t.box(f, k) == null, k + " поставився в захищеному"); });
+        });
+
+        t.test("меблі: висока річ не влазить під стелю", f -> t.run(() -> {
+            f.getRelative(0, 2, 0).setType(Material.STONE); t.hand("travel:signpost"); p.useOn(f, BlockFace.UP);
+            check(t.box(f, "signpost") == null, "вказівник крізь стелю");
+        }));
+
+        t.test("вказівник: стрілка точно на магніт, назва й відстань", f -> {
+            t.run(() -> { t.hand("travel:signpost"); p.useOn(f, BlockFace.UP); });
+            t.ticks(2);
+            t.run(() -> {
+                Interaction b = t.box(f, "signpost"); check(b != null, "не поставився");
+                Block lode = w.getBlockAt(f.getX() + 30, f.getY() + 1, f.getZ() - 40);
+                lode.setType(Material.LODESTONE);
+                ItemStack c = ITest.named(Material.COMPASS, "Шахта"); c.editMeta(CompassMeta.class, m -> { m.setLodestone(lode.getLocation()); m.setLodestoneTracked(true); });
+                t.hand(c); p.use(b);
+                ItemDisplay a = (ItemDisplay) Furniture.part(b, "arrow0"); check(a != null, "немає стрілки");
+                org.bukkit.util.Vector d = a.getLocation().getDirection(), want = new org.bukkit.util.Vector(30, 0, -40).normalize();
+                check(d.dot(want) > .999, "стрілка " + d + " замість " + want);
+                TextDisplay l = (TextDisplay) Furniture.part(b, "label0a"), r = (TextDisplay) Furniture.part(b, "label0b");
+                String s = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(l.text());
+                check(s.equals("Шахта\n50 бл."), "напис: " + s);
+                check(l.getLocation().getDirection().dot(r.getLocation().getDirection()) < -.99, "написи не з двох боків");
+                org.bukkit.util.Vector out = l.getLocation().toVector().subtract(a.getLocation().toVector()).setY(0);
+                check(out.dot(l.getLocation().getDirection()) > .04, "напис повернутий усередину");
+                p.chat.clear(); t.hand(ItemStack.empty()); p.use(b);
+                check(p.heard("Шахта") && p.heard("північному сході"), "список: " + p.chat);
+                for (String n : List.of("A", "B", "C")) { t.hand(ITest.named(Material.COMPASS, n)); p.use(b); }
+                check(Furniture.data(b).split(";").length == 3, "стрілок: " + Furniture.data(b));
+                t.hand(ItemStack.empty()); p.sneak(true); p.use(b);
+                check(Furniture.data(b).split(";").length == 2 && Furniture.part(b, "arrow2") == null, "не знялась");
+                p.sneak(false); p.attack(b);
+                check(Furniture.parts(b).isEmpty() && t.count("travel:signpost") == 1, "не забрався");
+            });
+        });
+
+        t.test("дошка: здача, спільний прогрес, нагорода, назви предметів", f -> {
+            Villager[] v = new Villager[1];
+            t.run(() -> { Block bell = f.getRelative(3, 1, 0); bell.setType(Material.BELL);
+                v[0] = w.spawn(f.getLocation().add(-2, 1, -2), Villager.class, x -> { x.setAI(false); x.setMemory(MemoryKey.MEETING_POINT, bell.getLocation()); });
+                t.hand("villagers:board"); p.useOn(f, BlockFace.UP); });
+            t.ticks(2);
+            t.run(() -> {
+                Interaction b = t.box(f, "board"); check(b != null, "не поставилась");
+                p.use(b);
+                Inventory top = p.bukkit().getOpenInventory().getTopInventory(); check(top.getSize() == 27, "меню не відкрилось");
+                for (int slot : new int[]{10, 12, 14}) {
+                    Material m = top.getItem(slot).getType();
+                    p.bukkit().getInventory().addItem(ItemStack.of(m, 64), ItemStack.of(m, 64));
+                    int[] em = {t.count(Material.EMERALD)};
+                    p.click(slot, false);
+                    check(top.getItem(slot).getType() == Material.PAPER, "не виконано " + m);
+                    check(t.count(Material.EMERALD) > em[0], "немає смарагдів за " + m);
+                }
+                check(p.chat.stream().noneMatch(s -> s.contains("<lang") || s.contains("<green>")), "сирі теги в чаті: " + p.chat);
+                check(p.heard("Усі оголошення села"), "немає бонусу");
+                check(ITest.model((ItemDisplay) Furniture.part(b, "board")).endsWith("board_0"), "папірці лишились");
+                int n = t.count(Material.EMERALD);
+                p.click(10, true); p.click(0, false); p.click(30, true);
+                check(t.count(Material.EMERALD) == n && top.getItem(0) != null, "предмети меню можна забрати");
+                v[0].remove();
+            });
+        });
+
+        t.test("дошка: місцева риба й іменовані речі", f -> t.run(() -> {
+            try {
+                var m = plugin().modules().active(ua.khutir.villagers.NoticeBoardModule.class);
+                var fits = m.getClass().getDeclaredMethod("fits", ItemStack.class, Material.class); fits.setAccessible(true);
+                var fm = plugin().modules().active(ua.khutir.fishing.FishingModule.class);
+                check((boolean) fits.invoke(m, fm.fish(ua.khutir.fishing.Species.PERCH, null), Material.COD), "окунь не приймається");
+                check(!(boolean) fits.invoke(m, fm.fish(ua.khutir.fishing.Species.FLOUNDER, 2.5), Material.COD), "трофей забрало б");
+                check(!(boolean) fits.invoke(m, ITest.named(Material.BREAD, "Пам'ять"), Material.BREAD), "іменоване забрало б");
+                check((boolean) fits.invoke(m, ItemStack.of(Material.BROWN_EGG), Material.EGG), "коричневе яйце");
+            } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+        }));
+
+        t.test("дошка: сама з'являється біля дзвону (1 раз)", f -> {
+            t.run(() -> { Block bell = f.getRelative(0, 1, -2); bell.setType(Material.BELL);
+                w.spawn(f.getLocation().add(-2, 1, -2), Villager.class, x -> { x.setAI(false); x.setMemory(MemoryKey.MEETING_POINT, bell.getLocation()); }); });
+            t.ticks(620);
+            t.run(() -> { Interaction b = t.box(f, "board"); check(b != null, "не з'явилась"); p.bukkit().teleport(b.getLocation().add(1, 0, 0)); });
+            t.ticks(5);
+            t.run(() -> p.attack(t.box(f, "board")));
+            t.ticks(620);
+            t.run(() -> check(t.box(f, "board") == null, "з'явилась знову — безкінечні дошки"));
+        });
+
+        // кілька разів: корови блукають випадково
+        for (int round = 1; round <= 5; round++) t.test("годівниця: корови розмножуються, корм витрачається, вигляд #" + round, f -> {
+            t.run(() -> { t.hand("farm:trough"); p.useOn(f, BlockFace.UP); });
+            t.ticks(2);
+            Block b = f.getRelative(0, 1, 0);
+            t.run(() -> { check(b.getState(false) instanceof Barrel, "не поставилась: " + b.getType());
+                p.useOn(b, BlockFace.UP);
+                p.bukkit().getOpenInventory().getTopInventory().addItem(ItemStack.of(Material.WHEAT, 10)); p.bukkit().closeInventory();
+                for (int i = 0; i < 2; i++) w.spawn(b.getLocation().add(2.5, 0, i + .5), Cow.class); });
+            t.ticks(3);
+            t.run(() -> { ItemDisplay d = w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(.5, .5, .5), .6).iterator().next(); check(ITest.model(d).endsWith("trough_full"), "вигляд " + ITest.model(d)); });
+            int[] calves = {0};
+            for (int i = 0; i < 14; i++) { t.ticks(40); t.run(() -> calves[0] = Math.max(calves[0], (int) w.getNearbyEntitiesByType(Cow.class, b.getLocation(), 30).stream().filter(c -> !c.isAdult()).count())); }
+            t.run(() -> {
+                check(calves[0] == 1, "телят: " + calves[0]);
+                int left = 0; for (ItemStack i : ((Barrel) b.getState(false)).getInventory()) if (i != null) left += i.getAmount();
+                check(left <= 8 && left >= 5, "корму лишилось " + left);
+                w.getNearbyEntitiesByType(Cow.class, b.getLocation(), 30).forEach(Entity::remove);
+                p.bukkit().getInventory().clear(); p.bukkit().breakBlock(b);
+            });
+            t.ticks(2);
+            t.run(() -> { check(w.getNearbyEntitiesByType(Item.class, b.getLocation(), 4).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), "farm:trough")), "не випала годівниця");
+                check(w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation(), 2).isEmpty(), "модель лишилась"); });
+        });
+
+        t.test("усе лишається після вивантаження чанка", f -> {
+            t.run(() -> { t.hand("travel:signpost"); p.useOn(f, BlockFace.UP); t.hand(ITest.named(Material.COMPASS, "Дім")); p.use(t.box(f, "signpost"));
+                f.getChunk().removePluginChunkTicket(t); p.bukkit().teleport(w.getSpawnLocation().add(-500, 60, 0)); p.bukkit().setGravity(false); });
+            t.ticks(400);
+            check(!t.sync(() -> f.getWorld().isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)), "чанк не вивантажився");
+            t.run(() -> { p.bukkit().setGravity(true); p.bukkit().teleport(f.getLocation().add(.5, 1, 2.5)); });
+            t.ticks(60);
+            t.run(() -> { Interaction b = t.box(f, "signpost"); check(b != null, "зник"); check(Furniture.parts(b).size() == 4, "частин " + Furniture.parts(b).size()); });
+        });
+
+        t.test("команди не падають", f -> t.run(() -> {
+            p.bukkit().setOp(true);
+            for (String c : List.of("khutir", "khutir modules", "khutir reload", "market", "history", "goal", "goal donate", "records", "mail")) {
+                check(p.bukkit().performCommand(c), c);
+                p.bukkit().closeInventory();
+            }
+            for (String id : CustomItems.ids()) check(p.bukkit().performCommand("khutir give Tester " + id), "give " + id);
+        }));
+
+        // ── старіші модулі ──
+
+        t.test("усі рецепти плагіна справді крафтяться", f -> t.run(() -> {
+            int n = 0;
+            List<String> bad = new ArrayList<>();
+            for (var it = Bukkit.recipeIterator(); it.hasNext(); ) {
+                Recipe r = it.next();
+                if (!(r instanceof Keyed k) || !k.getKey().getNamespace().equals("khutir")) continue;
+                ItemStack[] g = new ItemStack[9]; Arrays.fill(g, ItemStack.empty());
+                if (r instanceof ShapedRecipe sr) {
+                    String[] sh = sr.getShape();
+                    for (int y = 0; y < sh.length; y++) for (int x = 0; x < sh[y].length(); x++) {
+                        RecipeChoice c = sr.getChoiceMap().get(sh[y].charAt(x));
+                        if (c != null) g[y * 3 + x] = pick(c);
+                    }
+                } else if (r instanceof ShapelessRecipe sl) {
+                    int i = 0; for (RecipeChoice c : sl.getChoiceList()) g[i++] = pick(c);
+                } else continue;
+                n++;
+                ItemStack out = Bukkit.craftItem(g, w, p.bukkit());
+                if (out.isEmpty() || !Objects.equals(CustomItems.id(out), CustomItems.id(r.getResult()))) bad.add(k.getKey().getKey() + " -> " + out);
+            }
+            System.out.println("рецептів перевірено: " + n);
+            check(n > 10, "замало рецептів: " + n);
+            check(bad.isEmpty(), bad.toString());
+        }));
+
+        t.test("віз: речі не губляться й не двояться, смерть коня", f -> {
+            Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
+            String cart = CustomItems.ids().stream().filter(i -> i.contains("cart")).findFirst().orElseThrow();
+            t.run(() -> { t.hand(cart); p.use(h); check(ua.khutir.horse.HorseData.hasCart(h), "віз не причепився: " + p.chat); });
+            t.ticks(15);
+            t.run(() -> {
+                Interaction hit = null;
+                for (Entity e : h.getNearbyEntities(6, 4, 6)) if (e instanceof Interaction i && ua.khutir.horse.HorseVisuals.cartOwner(i) != null) hit = i;
+                check(hit != null, "немає хітбокса воза");
+                p.bukkit().teleport(hit.getLocation().add(1.5, 0, 0)); p.use(hit);
+                Inventory top = p.bukkit().getOpenInventory().getTopInventory(); check(top.getSize() == 54, "віз не відкрився");
+                p.bukkit().getInventory().setItem(9, ItemStack.of(Material.DIAMOND, 40));
+                p.click(54, true);
+                check(t.count(Material.DIAMOND) == 0 && top.contains(Material.DIAMOND, 40), "shift-клік у віз");
+                p.bukkit().closeInventory(); p.use(hit);
+                check(p.bukkit().getOpenInventory().getTopInventory().contains(Material.DIAMOND, 40), "не збереглось");
+                // кінь гине, поки віз відкритий
+                h.setHealth(0);
+            });
+            t.ticks(30);
+            t.run(() -> { int d = t.count(Material.DIAMOND), carts = t.count(cart);
+                for (Item i : w.getNearbyEntitiesByType(Item.class, h.getLocation(), 12)) { if (i.getItemStack().getType() == Material.DIAMOND) d += i.getItemStack().getAmount(); if (CustomItems.is(i.getItemStack(), cart)) carts += i.getItemStack().getAmount(); }
+                check(d == 40, "діамантів стало " + d); check(carts == 1, "возів " + carts);
+                check(w.getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 12).isEmpty(), "модель воза лишилась"); });
+        });
+
+        t.test("сумки: речі не губляться", f -> {
+            Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
+            t.run(() -> { t.hand(ItemStack.of(Material.CHEST)); p.use(h); check(ua.khutir.horse.HorseData.bagCount(h) == 1, "сумка: " + p.chat); });
+            t.ticks(5);
+            t.run(() -> { t.hand(ItemStack.empty()); p.sneak(true); p.use(h); p.sneak(false); });
+            t.ticks(3);
+            t.run(() -> {
+                Inventory top = p.bukkit().getOpenInventory().getTopInventory(); check(top.getHolder(false) instanceof ua.khutir.horse.HorseMenu, "меню коня: " + top.getHolder(false));
+                p.bukkit().getInventory().setItem(9, ItemStack.of(Material.DIAMOND, 7)); p.click(top.getSize(), true);
+                p.bukkit().closeInventory(); check(t.count(Material.DIAMOND) == 0, "не поклалось");
+                h.setHealth(0); });
+            t.ticks(30);
+            t.run(() -> { int d = 0; for (Item i : w.getNearbyEntitiesByType(Item.class, h.getLocation(), 12)) if (i.getItemStack().getType() == Material.DIAMOND) d += i.getItemStack().getAmount(); check(d == 7, "діамантів " + d); });
+        });
+
+        t.test("пастка: ловить у воді, випадає пасткою", f -> {
+            t.run(() -> { t.hand("fishing:trap"); p.useOn(f, BlockFace.UP);
+                Block b = f.getRelative(0, 1, 0); check(b.getType() == Material.BARREL, "не поставилась");
+                b.getRelative(1, 0, 0).setType(Material.WATER, false); b.getRelative(-1, 0, 0).setType(Material.WATER, false);
+                plugin().getConfig().set("fishing.trap-catch-chance", 1.0);
+                var fm = plugin().modules().active(ua.khutir.fishing.FishingModule.class);
+                try { var m = fm.getClass().getDeclaredMethod("trapTick"); m.setAccessible(true); for (int i = 0; i < 200; i++) m.invoke(fm); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+                check(!((Barrel) b.getState(false)).getInventory().isEmpty(), "нічого не зловила");
+                p.bukkit().breakBlock(b); });
+            t.ticks(2);
+            t.run(() -> check(w.getNearbyEntitiesByType(Item.class, f.getLocation(), 5).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), "fishing:trap")), "випала не пастка"));
+        });
+
+        t.test("зомбі кличуть підмогу", f -> t.run(() -> {
+            p.bukkit().setGameMode(GameMode.SURVIVAL);
+            Zombie a = w.spawn(f.getLocation().add(1.5, 1, 1.5), Zombie.class), b = w.spawn(f.getLocation().add(-5, 1, -5), Zombie.class);
+            a.setTarget(null); b.setTarget(null); p.attack(a);
+            check(p.bukkit().equals(b.getTarget()), "сусід не йде: " + b.getTarget());
+            a.remove(); b.remove();
+        }));
+
+        t.test("карта скарбу: друг відкриває скриню", f -> {
+            t.run(() -> { Block c = f.getRelative(0, 1, 0); c.setType(Material.CHEST); ((Chest) c.getState(false)).getInventory().addItem(ItemStack.of(Material.DIAMOND, 3));
+                t.hand(ItemStack.of(Material.MAP)); p.sneak(true); p.useOn(c, BlockFace.UP); p.sneak(false);
+                check(t.count(Material.FILLED_MAP) == 1, "карти немає: " + p.chat); });
+            FakePlayer[] q = new FakePlayer[1];
+            t.run(() -> q[0] = new FakePlayer("Druh", f.getLocation().add(.5, 1, 2.5)));
+            t.ticks(25);
+            t.run(() -> { q[0].bukkit().getInventory().clear(); q[0].useOn(f.getRelative(0, 1, 0), BlockFace.UP);
+                check(p.heard("Druh") && p.heard("знайшов скарб"), "не оголошено: " + p.chat);
+                check(q[0].bukkit().getOpenInventory().getTopInventory().contains(Material.DIAMOND, 3), "вміст зник"); q[0].quit(); });
+        });
+
+        t.test("орда: хвиля приходить, вранці кінець", f -> {
+            World ow = Bukkit.getWorlds().getFirst();
+            t.run(() -> { ow.setDifficulty(Difficulty.NORMAL); p.bukkit().setGameMode(GameMode.SURVIVAL); p.bukkit().setInvulnerable(true);
+                Location l = ow.getHighestBlockAt(ow.getSpawnLocation()).getLocation().add(.5, 1, .5); p.bukkit().teleport(l); });
+            t.ticks(100);
+            t.run(() -> { p.chat.clear(); ow.setFullTime(24000L * 6 + 14000); });
+            t.ticks(230);
+            t.run(() -> { check(p.heard("рд"), "не оголошено: " + p.chat);
+                var k = new NamespacedKey("khutir", "horde");
+                long n = ow.getEntitiesByClass(Monster.class).stream().filter(m -> m.getPersistentDataContainer().getKeys().stream().anyMatch(x -> x.getKey().contains("horde"))).count();
+                System.out.println("мобів орди: " + n); check(n > 0, "хвилі немає");
+                p.chat.clear(); ow.setFullTime(24000L * 7 + 1000); });
+            t.ticks(230);
+            t.run(() -> check(!p.chat.isEmpty(), "кінець орди не оголошено"));
+        });
+
+        t.test("кривавий місяць", f -> {
+            World ow = Bukkit.getWorlds().getFirst();
+            t.run(() -> { plugin().getConfig().set("blood-moon.chance", 1.0); p.bukkit().teleport(ow.getHighestBlockAt(ow.getSpawnLocation()).getLocation().add(.5, 1, .5)); p.chat.clear(); ow.setFullTime(24000L * 8 + 14000); });
+            t.ticks(600);
+            t.run(() -> { check(p.heard("кривавий місяць"), "не почався: " + p.chat); ow.setFullTime(24000L * 9 + 1000); });
+            t.ticks(230);
+            t.run(() -> { check(p.heard("зайшов"), "не скінчився"); p.bukkit().setInvulnerable(false); });
+        });
+    }
+
+    private static ItemStack pick(RecipeChoice c) {
+        return c instanceof RecipeChoice.ExactChoice e ? e.getChoices().getFirst().clone() : ItemStack.of(((RecipeChoice.MaterialChoice) c).getChoices().getFirst());
+    }
+}

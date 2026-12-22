@@ -61,9 +61,10 @@ public final class Furniture {
 
     /**
      * Куди ставити меблі, якщо гравець клацнув ПКМ по верху блоку. null — сюди не можна
-     * (не верхня грань, місце зайняте, або гравець відкриває скриню/двері без Shift).
+     * (не верхня грань, місце зайняте, захищена територія, низька стеля, або гравець відкриває скриню/двері без Shift).
      */
-    public static Location spot(PlayerInteractEvent e, double radius) {
+    public static Location spot(PlayerInteractEvent e, double radius, int height) {
+        if (denied(e)) return null;
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getBlockFace() != BlockFace.UP) return null;
         Block b = e.getClickedBlock();
         if (b == null) return null;
@@ -75,16 +76,24 @@ public final class Furniture {
         Block space = at.clone().add(0, 0.01, 0).getBlock();
         if (!space.equals(b) && !space.getType().isAir() && !space.isReplaceable()) return null;
         if (!space.equals(b) && space.getType() == Material.LIGHT) return null;
+        for (int i = 1; i < height; i++) if (!space.getRelative(0, i, 0).isPassable()) return null;
         for (Entity n : at.getWorld().getNearbyEntities(at.clone().add(0, 0.3, 0), radius, 0.4, radius)) {
             if (kind(n) != null) return null;
         }
         return at;
     }
 
-    /** Чи стоять меблі досі на чомусь твердому. */
+    /** Інший плагін (захист території) заборонив цей клік. */
+    public static boolean denied(PlayerInteractEvent e) {
+        return e.useInteractedBlock() == org.bukkit.event.Event.Result.DENY || e.useItemInHand() == org.bukkit.event.Event.Result.DENY;
+    }
+
+    /** Чи стоять меблі досі на чомусь твердому і чи їх не забудували блоком. */
     public static boolean supported(Entity box) {
         Block below = box.getLocation().clone().subtract(0, 0.05, 0).getBlock();
-        return below.isSolid();
+        if (!below.isSolid()) return false;
+        Block in = box.getLocation().add(0, 0.2, 0).getBlock();
+        return in.equals(below) || in.isPassable();
     }
 
     public static Interaction spawnBox(Location at, float width, float height, String kind, String data) {
