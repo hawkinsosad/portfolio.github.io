@@ -280,6 +280,19 @@ final class Cases {
             check(bad.isEmpty(), bad.toString());
         }));
 
+        t.test("книга рецептів: усе видно, клік по рецепту розкладає його", f -> { t.ticks(5); book(t, p, f); });
+        t.test("книга рецептів: новий гравець бачить те саме", f -> {
+            FakePlayer[] q = new FakePlayer[1];
+            t.run(() -> q[0] = new FakePlayer("Novyi" + System.nanoTime() % 100000, f.getLocation().add(.5, 1, 2.5)));
+            t.ticks(25);
+            try { book(t, q[0], f); } finally { t.run(q[0]::quit); }
+        });
+        t.test("книга рецептів: після /khutir reload не ламається", f -> {
+            t.run(() -> { p.bukkit().setOp(true); p.bukkit().performCommand("khutir reload"); });
+            t.ticks(10);
+            book(t, p, f);
+        });
+
         t.test("віз: речі не губляться й не двояться, смерть коня", f -> {
             Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
             String cart = CustomItems.ids().stream().filter(i -> i.contains("cart")).findFirst().orElseThrow();
@@ -378,6 +391,37 @@ final class Cases {
             t.ticks(230);
             t.run(() -> { check(p.heard("зайшов"), "не скінчився"); p.bukkit().setInvulnerable(false); });
         });
+    }
+
+    /** Кожен рецепт плагіна є в книзі окремою кнопкою, а клік по ньому дає на верстаку саме цей предмет. */
+    private static void book(ITest t, FakePlayer p, Block floor) throws Exception {
+        Player b = p.bukkit();
+        Block table = floor.getRelative(0, 1, 0);
+        List<String> bad = new ArrayList<>();
+        List<CraftingRecipe> all = new ArrayList<>();
+        t.run(() -> { table.setType(Material.CRAFTING_TABLE);
+            Bukkit.recipeIterator().forEachRemaining(r -> { if (r instanceof CraftingRecipe k && k.getKey().getNamespace().equals("khutir")) all.add(k); }); });
+        int n = all.size();
+        for (CraftingRecipe r : all) { t.ticks(8); t.run(() -> {
+            String id = CustomItems.id(r.getResult()), key = r.getKey().getKey();
+            var hit = p.book.values().stream().filter(e -> e.display() instanceof net.minecraft.world.item.crafting.display.ShapedCraftingRecipeDisplay
+                    || e.display() instanceof net.minecraft.world.item.crafting.display.ShapelessCraftingRecipeDisplay)
+                    .filter(e -> { ItemStack o = p.result(e); return o != null && (id != null ? id.equals(CustomItems.id(o)) : o.isSimilar(r.getResult())); }).toList();
+            if (hit.size() != 1) { bad.add(key + ": у книзі " + hit.size() + " разів"); return; }
+            if (hit.getFirst().group().isPresent()) bad.add(key + ": схований у групі");
+            b.closeInventory(); b.getInventory().clear();
+            Collection<RecipeChoice> need = new ArrayList<>();
+            if (r instanceof ShapedRecipe s) { for (String row : s.getShape()) for (char c : row.toCharArray()) if (s.getChoiceMap().get(c) != null) need.add(s.getChoiceMap().get(c)); }
+            else need.addAll(((ShapelessRecipe) r).getChoiceList());
+            for (RecipeChoice c : need) b.getInventory().addItem(pick(c));
+            p.useOn(table, BlockFace.UP);
+            p.clickBook(hit.getFirst().id().index());
+            ItemStack out = b.getOpenInventory().getTopInventory() instanceof CraftingInventory ci ? ci.getResult() : null;
+            if (out == null || !Objects.equals(id, CustomItems.id(out))) bad.add(key + ": клік дав " + out);
+        }); }
+        t.run(() -> { b.closeInventory(); b.getInventory().clear(); table.setType(Material.AIR); });
+        System.out.println("рецептів у книзі: " + n);
+        check(n > 10 && bad.isEmpty(), n + " рецептів, проблеми: " + bad);
     }
 
     private static ItemStack pick(RecipeChoice c) {

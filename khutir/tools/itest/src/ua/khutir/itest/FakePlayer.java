@@ -33,6 +33,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 final class FakePlayer {
     final ServerPlayer nms;
     final List<String> chat = new CopyOnWriteArrayList<>();
+    /** Те, що показала б книга рецептів у клієнті. */
+    final Map<Integer, net.minecraft.world.item.crafting.display.RecipeDisplayEntry> book = new java.util.concurrent.ConcurrentHashMap<>();
     private int seq = 1;
 
     private final class Conn extends Connection {
@@ -55,6 +57,11 @@ final class FakePlayer {
             case ClientboundSetActionBarTextPacket c -> chat.add(plain(c.text()));
             case ClientboundKeepAlivePacket k -> later(() -> nms.connection.handleKeepAlive(new ServerboundKeepAlivePacket(k.getId())));
             case ClientboundPlayerPositionPacket t -> later(() -> nms.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(t.id(), nms.getX(), nms.getY(), nms.getZ(), nms.getYRot(), nms.getXRot())));
+            case ClientboundRecipeBookAddPacket r -> {
+                if (r.replace()) book.clear();
+                for (var e : r.entries()) book.put(e.contents().id().index(), e.contents());
+            }
+            case ClientboundRecipeBookRemovePacket r -> r.recipes().forEach(i -> book.remove(i.index()));
             case ClientboundBundlePacket b -> b.subPackets().forEach(this::got);
             default -> {}
         }
@@ -100,6 +107,17 @@ final class FakePlayer {
         var m = nms.containerMenu;
         nms.connection.handleContainerClick(new ServerboundContainerClickPacket(m.containerId, m.getStateId(), (short) slot, (byte) 0,
                 shift ? ContainerInput.QUICK_MOVE : ContainerInput.PICKUP, Int2ObjectMaps.emptyMap(), HashedStack.EMPTY));
+    }
+
+    org.bukkit.inventory.ItemStack result(net.minecraft.world.item.crafting.display.RecipeDisplayEntry e) {
+        var l = e.resultItems(net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(nms.level()));
+        return l.isEmpty() ? null : org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(l.getFirst());
+    }
+
+    /** Клік по рецепту в книзі. */
+    void clickBook(int index) {
+        nms.connection.handlePlaceRecipe(new ServerboundPlaceRecipePacket(nms.containerMenu.containerId,
+                new net.minecraft.world.item.crafting.display.RecipeDisplayId(index), false));
     }
 
     boolean heard(String part) { return chat.stream().anyMatch(s -> s.contains(part)); }
