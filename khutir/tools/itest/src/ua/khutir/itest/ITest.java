@@ -59,7 +59,7 @@ public final class ITest extends JavaPlugin implements Listener {
 
     void test(String name, Body b) {
         String only = System.getProperty("itest.only", "");
-        if (!name.contains(only)) return;
+        if (!java.util.regex.Pattern.compile(only).matcher(name).find()) return;
         try {
             int x = ++lane * 64;
             Block floor = sync(() -> {

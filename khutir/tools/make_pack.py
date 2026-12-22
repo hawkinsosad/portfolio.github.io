@@ -839,6 +839,7 @@ def card_texture(name, im):
     files[f'assets/khutir/models/games/card_{name}.json'] = card_model(name)
     model_item(f'display:card_{name}', f'games/card_{name}')
 card_texture('back', back)
+model_item('display:card_frame_back', 'item/card/back')
 for s_, rows in SUIT.items():
     for r_, g in GLYPH.items():
         col = '#c8202f' if s_ in 'hd' else '#1d1d24'

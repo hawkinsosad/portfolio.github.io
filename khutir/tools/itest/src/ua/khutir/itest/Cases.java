@@ -338,6 +338,55 @@ final class Cases {
             t.run(() -> { p.useTop(f, .3, 1, .3); check(table(t, f).isEmpty() && cards(p).isEmpty(), "стара карта грає"); check(p.heard("старої роздачі"), "без пояснення: " + p.chat); p.bukkit().getInventory().setHeldItemSlot(0); });
         });
 
+        t.test("карти: рамка — лицем, сорочкою, перевернути, забрати, тасувати", f -> {
+            ItemFrame[] r = new ItemFrame[3];
+            t.run(() -> { for (int i = 0; i < 3; i++) r[i] = w.spawn(f.getLocation().add(i - .5, 1, .5), ItemFrame.class, x -> x.setFacingDirection(BlockFace.UP, true));
+                p.bukkit().setRotation(-90, 60); // дивиться на схід
+                t.hand("cards:deck"); p.use(r[0]); });
+            t.ticks(4);
+            t.run(() -> { check(CustomItems.is(t.inHand(), "cards:deck"), "колода потрапила в рамку");
+                check(frame(r[0]).startsWith("khutir:card/"), "з колоди: " + frame(r[0]));
+                check(r[0].getRotation() == Rotation.CLOCKWISE, "поворот " + r[0].getRotation()); p.useAir(); });
+            t.ticks(4);
+            t.run(() -> { p.bukkit().getInventory().setHeldItemSlot(slot(p)); p.sneak(true); p.use(r[1]); p.sneak(false); });
+            t.ticks(4);
+            t.run(() -> { ItemStack in = r[1].getItem();
+                check(cards(p).isEmpty() && frame(r[1]).equals("khutir:display/card_frame_back"), "сорочкою: " + frame(r[1]));
+                check(!in.getItemMeta().hasCustomName() && in.getItemMeta().getPersistentDataContainer().isEmpty(), "сорочка видає карту");
+                p.bukkit().getInventory().setHeldItemSlot(8); p.use(r[1]); });
+            t.ticks(4);
+            String[] code = new String[1];
+            t.run(() -> { code[0] = CustomItems.id(r[1].getItem()); check(code[0] != null && code[0].startsWith("card:"), "не перевернулась: " + frame(r[1])); p.use(r[1]); });
+            t.ticks(4);
+            t.run(() -> { check(frame(r[1]).endsWith("card_frame_back"), "назад не перевернулась"); p.attack(r[1]);
+                check(cards(p).equals(List.of(code[0])) && r[1].isValid() && r[1].getItem().isEmpty(), "ЛКМ: " + cards(p));
+                p.bukkit().getInventory().setHeldItemSlot(slot(p)); p.sneak(true); p.use(r[1]); p.sneak(false); });
+            t.ticks(4);
+            // стріла вибиває карту сорочкою — падає справжня
+            t.run(() -> { check(cards(p).isEmpty(), "не поклалась удруге"); w.spawn(r[1].getLocation().add(0, 1.2, 0), Arrow.class, a -> a.setVelocity(new org.bukkit.util.Vector(0, -1.5, 0))); });
+            t.ticks(20);
+            t.run(() -> { check(r[1].getItem().isEmpty(), "стріла не вибила"); check(w.getNearbyEntitiesByType(Item.class, f.getLocation(), 5).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), code[0])), "випала не карта");
+                w.getNearbyEntitiesByType(Item.class, f.getLocation(), 5).forEach(Entity::remove);
+                p.bukkit().getInventory().clear(1); p.bukkit().getInventory().setHeldItemSlot(0); p.sneak(true); p.use(r[0]); p.sneak(false); });
+            t.ticks(4);
+            t.run(() -> { check(r[0].getItem().isEmpty() && p.heard("перетасовано"), "тасування кліком по рамці: " + frame(r[0]) + p.chat); p.useAir(); });
+            t.ticks(4);
+            // опору рамки зламали
+            t.run(() -> { p.bukkit().getInventory().setHeldItemSlot(slot(p)); code[0] = cards(p).getFirst(); p.sneak(true); p.use(r[2]); p.sneak(false); f.getRelative(1, 0, 0).setType(Material.AIR); });
+            t.ticks(220);
+            t.run(() -> { check(!r[2].isValid(), "рамка висить"); check(cards(p).contains(code[0]) || w.getNearbyEntitiesByType(Item.class, f.getLocation(), 8).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), code[0])), "карта зникла з рамкою"); });
+        });
+
+        t.test("карти: звичайні рамки не зачеплені, Shift по карті на столі тасує", f -> {
+            ItemFrame r = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), ItemFrame.class, x -> x.setFacingDirection(BlockFace.UP, true)));
+            t.run(() -> { t.hand(ItemStack.of(Material.DIAMOND)); p.use(r); });
+            t.ticks(4);
+            t.run(() -> { check(r.getItem().getType() == Material.DIAMOND, "алмаз не поклався"); p.use(r); check(r.getRotation() != Rotation.NONE, "не крутиться"); p.attack(r); check(r.getItem().isEmpty(), "не знявся");
+                t.hand("cards:deck"); p.useTop(f.getRelative(1, 0, 0), .5, 1, .5); });
+            t.ticks(4);
+            t.run(() -> { check(table(t, f).size() == 1, "на стіл"); p.sneak(true); p.use(table(t, f).getFirst()); p.sneak(false); check(table(t, f).isEmpty(), "не зібралась"); });
+        });
+
         // ── старіші модулі ──
 
         t.test("усі рецепти плагіна справді крафтяться", f -> t.run(() -> {
@@ -492,6 +541,7 @@ final class Cases {
         for (Entity e : t.world().getNearbyEntities(f.getLocation(), 6, 6, 6)) if ("card".equals(Furniture.kind(e))) l.add((Interaction) e);
         return l;
     }
+    private static String frame(ItemFrame f) { return f.getItem().isEmpty() ? "порожня" : f.getItem().getItemMeta().getItemModel().toString(); }
     private static String face(Interaction b) { return ITest.model((ItemDisplay) Furniture.part(b, "card")); }
 
     /** Кожен рецепт плагіна є в книзі окремою кнопкою, а клік по ньому дає на верстаку саме цей предмет. */

@@ -1,9 +1,11 @@
 package ua.khutir.games;
 
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Rotation;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -11,10 +13,14 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -32,6 +38,7 @@ import ua.khutir.Msg;
 import ua.khutir.core.CustomItems;
 import ua.khutir.core.Furniture;
 import ua.khutir.core.Module;
+import ua.khutir.core.ResourcePack;
 import ua.khutir.util.Items;
 
 import java.security.SecureRandom;
@@ -63,7 +70,7 @@ public class CardsModule extends Module {
     private final Map<String, Integer> rounds = new HashMap<>();
     /** Один клік у клієнті може дати два пакети (по гравцю/блоку і «в повітря») — другий ігноруємо. */
     private final Map<UUID, Integer> lastUse = new HashMap<>();
-    private NamespacedKey recipeKey, deckKey, roundKey, orderKey;
+    private NamespacedKey recipeKey, deckKey, roundKey, orderKey, frameKey;
 
     private record Card(String code, String deck, int round) {}
 
@@ -87,6 +94,7 @@ public class CardsModule extends Module {
         deckKey = key("cards_deck");
         roundKey = key("cards_round");
         orderKey = key("cards_order");
+        frameKey = key("cards_frame");
         rounds.clear();
         for (String k : data("cards").get().getKeys(false)) rounds.put(k, data("cards").get().getInt(k));
 
@@ -94,7 +102,7 @@ public class CardsModule extends Module {
         CustomItems.register(DECK, () -> CustomItems.build(Material.IRON_NUGGET, DECK, "<gold>Колода карт", "paper", 1, List.of(
                 "<gray>ПКМ <white>по гравцю</white> — дати йому карту",
                 "<gray>ПКМ <white>у повітря</white> — взяти карту собі",
-                "<gray>ПКМ <white>по столу</white> — викласти карту відкритою",
+                "<gray>ПКМ <white>по столу чи рамці</white> — викласти відкритою",
                 "<gray>Shift+ПКМ — зібрати всі карти й перетасувати")));
 
         recipeKey = key("cards_recipe");
@@ -149,8 +157,8 @@ public class CardsModule extends Module {
         boolean red = c.code().endsWith("h") || c.code().endsWith("d");
         ItemStack it = CustomItems.build(Material.IRON_NUGGET, CARD + c.code(), (red ? "<red>" : "<white>") + name(c.code()), "paper", 1, List.of(
                 "<gray>Інші бачать лише сорочку.",
-                "<gray>ПКМ по столу — викласти відкритою",
-                "<gray>Shift+ПКМ по столу — сорочкою догори"));
+                "<gray>ПКМ по столу чи рамці — викласти відкритою",
+                "<gray>Shift+ПКМ — сорочкою догори"));
         it.editMeta(m -> {
             m.getPersistentDataContainer().set(deckKey, PersistentDataType.STRING, c.deck());
             m.getPersistentDataContainer().set(roundKey, PersistentDataType.INTEGER, c.round());
@@ -168,7 +176,11 @@ public class CardsModule extends Module {
 
     /** Карта на столі: "код|колода|роздача|відкрита". */
     private static Card card(Interaction box) {
-        String[] f = Furniture.data(box).split("\\|");
+        return decode(Furniture.data(box));
+    }
+
+    private static Card decode(String data) {
+        String[] f = data.split("\\|");
         return new Card(f[0], f[1], Integer.parseInt(f[2]));
     }
 
@@ -228,6 +240,10 @@ public class CardsModule extends Module {
         for (World w : plugin.getServer().getWorlds()) {
             for (Interaction box : w.getEntitiesByClass(Interaction.class))
                 if (KIND.equals(Furniture.kind(box)) && card(box).deck().equals(id)) Furniture.remove(box);
+            for (ItemFrame f : w.getEntitiesByClass(ItemFrame.class)) {
+                Card c = card(f);
+                if (c != null && c.deck().equals(id)) clear(f);
+            }
             for (Item i : w.getEntitiesByClass(Item.class)) {
                 Card c = card(i.getItemStack());
                 if (c != null && c.deck().equals(id)) i.remove();
@@ -273,11 +289,8 @@ public class CardsModule extends Module {
         if (repeated(p) || denied) return;
 
         if (deck) {
-            if (p.isSneaking()) {
-                shuffle(hand);
-                p.getWorld().playSound(p.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1f, 0.7f);
-                Msg.actionBar(p, "cards-shuffled");
-            } else if (block) {
+            if (p.isSneaking()) collect(p, hand);
+            else if (block) {
                 Location at = spot(e);
                 if (at == null) return;
                 Card c = draw(hand);
@@ -293,6 +306,12 @@ public class CardsModule extends Module {
         if (block) layHeld(p, held, spot(e));
     }
 
+    private void collect(Player p, ItemStack deck) {
+        shuffle(deck);
+        p.getWorld().playSound(p.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 1f, 0.7f);
+        Msg.actionBar(p, "cards-shuffled");
+    }
+
     /** ПКМ по гравцю з колодою — дати карту; ПКМ по карті на столі — перевернути або покласти свою зверху. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onUseEntity(PlayerInteractEntityEvent e) {
@@ -301,16 +320,27 @@ public class CardsModule extends Module {
         ItemStack hand = p.getInventory().getItemInMainHand();
         boolean deck = CustomItems.is(hand, DECK);
         if (e.getRightClicked() instanceof Player to) {
-            if (!deck || p.isSneaking()) return; // Shift — тасування, його обробить клік «у повітря»
+            if (!deck) return;
             e.setCancelled(true);
-            if (!repeated(p)) deal(p, to, hand);
+            if (repeated(p)) return;
+            if (p.isSneaking()) collect(p, hand);
+            else deal(p, to, hand);
+            return;
+        }
+        if (e.getRightClicked() instanceof ItemFrame frame) {
+            onFrame(e, p, frame, hand, deck);
             return;
         }
         if (!KIND.equals(Furniture.kind(e.getRightClicked()))) return;
         Interaction box = (Interaction) e.getRightClicked();
-        if (deck && p.isSneaking()) return;
         e.setCancelled(true);
-        if (repeated(p) || vanished(box, p)) return;
+        if (repeated(p)) return;
+        // клік по карті клієнт вважає обробленим і «в повітря» вже не шле, тож тасуємо тут
+        if (deck && p.isSneaking()) {
+            collect(p, hand);
+            return;
+        }
+        if (vanished(box, p)) return;
         Card held = card(hand);
         if (deck || held != null) {
             // трохи ближче до гравця, щоб нижню карту було видно
@@ -369,6 +399,117 @@ public class CardsModule extends Module {
         if (from != to) Msg.actionBar(from, "cards-dealt", "player", to.getName(), "left", String.valueOf(left(deck)));
         Msg.actionBar(to, "cards-got", "card", name(c.code()));
         from.swingMainHand();
+    }
+
+    // ═════════ Рамка ═════════
+
+    /**
+     * Карта в рамці. Що це за карта, записано в самій рамці (клієнтам це не надсилається), а коли вона
+     * сорочкою догори, у рамці лежить безіменна «сорочка» — підглянути нічого.
+     */
+    private Card card(ItemFrame f) {
+        if (Items.isEmpty(f.getItem())) return null;
+        String d = f.getPersistentDataContainer().get(frameKey, PersistentDataType.STRING);
+        return d != null ? decode(d) : card(f.getItem());
+    }
+
+    private void show(ItemFrame f, Card c, boolean up) {
+        f.getPersistentDataContainer().set(frameKey, PersistentDataType.STRING, encode(c, up));
+        f.setItem(up ? item(c) : ResourcePack.displayItem("card_frame_back"), false);
+        f.getWorld().playSound(f.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.2f);
+    }
+
+    private void clear(ItemFrame f) {
+        f.getPersistentDataContainer().remove(frameKey);
+        f.setItem(null, false);
+    }
+
+    private void onFrame(PlayerInteractEntityEvent e, Player p, ItemFrame f, ItemStack hand, boolean deck) {
+        if (f.isFixed()) return;
+        Card in = card(f), held = deck ? null : card(hand);
+        if (in == null && !deck && held == null) return; // звичайна рамка — без змін
+        e.setCancelled(true);
+        if (repeated(p)) return;
+        if (deck && p.isSneaking()) {
+            collect(p, hand);
+            return;
+        }
+        if (in != null) {
+            if (old(in)) {
+                clear(f);
+                Msg.actionBar(p, "cards-old");
+            } else if (!deck && held == null) {
+                String d = f.getPersistentDataContainer().get(frameKey, PersistentDataType.STRING);
+                show(f, in, d != null && !d.endsWith("|1"));
+                p.swingMainHand();
+            }
+            return; // з картою чи колодою в руці — рамка зайнята, нічого не відкриваємо випадково
+        }
+        if (!Items.isEmpty(f.getItem())) return;
+        boolean up = deck || !p.isSneaking();
+        Card c = held;
+        if (deck) {
+            c = draw(hand);
+            if (c == null) {
+                Msg.actionBar(p, "cards-empty");
+                return;
+            }
+            Msg.actionBar(p, "cards-table", "left", String.valueOf(left(hand)));
+        } else {
+            p.getInventory().setItemInMainHand(null);
+            if (old(c)) {
+                Msg.actionBar(p, "cards-old");
+                return;
+            }
+        }
+        f.setRotation(upright(f, p));
+        show(f, c, up);
+        p.swingMainHand();
+    }
+
+    /** На горизонтальній рамці (на столі) карта лягає низом до гравця; на стіні — рівно. */
+    private static Rotation upright(ItemFrame f, Player p) {
+        if (f.getFacing() != BlockFace.UP) return Rotation.NONE;
+        int quarter = Math.floorMod(Math.round((p.getLocation().getYaw() - 180f) / 90f), 4);
+        return Rotation.values()[quarter * 2];
+    }
+
+    /** ЛКМ по карті в рамці — в інвентар (а не на підлогу). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onTake(PlayerItemFrameChangeEvent e) {
+        if (e.getAction() != PlayerItemFrameChangeEvent.ItemFrameChangeAction.REMOVE) return;
+        ItemFrame f = e.getItemFrame();
+        Card c = card(f);
+        if (c == null) return;
+        e.setCancelled(true);
+        Player p = e.getPlayer();
+        if (old(c)) Msg.actionBar(p, "cards-old");
+        else if (!p.getInventory().addItem(item(c)).isEmpty()) {
+            Msg.actionBar(p, "cards-full", "player", p.getName());
+            return;
+        }
+        clear(f);
+        f.getWorld().playSound(f.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.8f, 1.2f);
+    }
+
+    /** Рамка зламалась або в неї влучила стріла — має випасти справжня карта, а не «сорочка». */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFrameBreak(HangingBreakEvent e) {
+        if (e.getEntity() instanceof ItemFrame f) reveal(f);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFrameDamage(EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof ItemFrame f)) return;
+        if (e instanceof EntityDamageByEntityEvent by && by.getDamager() instanceof Player) return; // це onTake
+        reveal(f);
+    }
+
+    private void reveal(ItemFrame f) {
+        Card c = card(f);
+        if (c == null) return;
+        f.getPersistentDataContainer().remove(frameKey);
+        f.setItem(old(c) ? null : item(c), false);
     }
 
     // ═════════ Стіл ═════════

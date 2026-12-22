@@ -1,6 +1,6 @@
 #!/bin/bash
 # Перевірка плагіна на справжньому Paper. Потрібна папка сервера з paper.jar і прийнятою EULA.
-# Використання: tools/itest/run.sh <папка сервера> [частина назви тесту]
+# Використання: tools/itest/run.sh <папка сервера> [частина назви тесту або regex]
 set -e
 export LC_ALL=C.UTF-8
 HERE=$(cd "$(dirname "$0")" && pwd); SRV=$(cd "$1" && pwd); JH=${KHUTIR_JDK:-/usr/lib/jvm/java-25-openjdk-amd64}   # потрібен JDK 25
