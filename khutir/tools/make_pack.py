@@ -860,6 +860,41 @@ deck.alpha_composite(back, (0, 0), (2, 0))
 files['assets/khutir/textures/item/cards/deck.png'] = png(deck)
 flat_item('cards:deck', ['khutir:item/cards/deck'])
 
+# ═══════════════════ Ліхтар на сідлі ═══════════════════
+# Центр (8, 8, 8) обох моделей — вушко гака: кронштейн нерухомий, ліхтар хитається довкола цієї точки.
+# +X — від коня, −Z — вперед. Бік коня — на x≈4.2.
+files['assets/khutir/models/horse/lantern_bracket.json'] = jdump({
+    'textures': {'iron': 'minecraft:block/anvil', 'strap': 'minecraft:block/stripped_dark_oak_log', 'stud': 'minecraft:block/gold_block',
+                 'particle': 'minecraft:block/anvil'},
+    'elements': [
+        cube((4.0, 6.2, 8.8), (4.8, 8.6, 15), 'strap', 1),       # ремінь від сідла
+        cube((4.0, 2.5, 6.9), (4.7, 10.0, 9.1), 'strap', 1),     # шкіряна накладка
+        cube((4.6, 4.2, 7.3), (5.2, 9.8, 8.7), 'iron', 1),      # пластина
+        cube((5.1, 5.0, 7.7), (5.4, 5.6, 8.3), 'stud', 1),
+        cube((5.0, 8.7, 7.5), (8.9, 9.6, 8.5), 'iron', 1),       # плече
+        cube((5.0, 7.0, 7.65), (5.8, 7.9, 8.35), 'iron', 1), cube((5.6, 7.8, 7.65), (6.7, 8.8, 8.35), 'iron', 1),  # підкіс
+        cube((7.6, 7.7, 7.6), (8.4, 8.8, 8.4), 'iron', 1),       # гак
+    ]})
+model_item('display:lantern_bracket', 'horse/lantern_bracket')
+def lantern_model(tex):
+    def box(f, t, side, cap):
+        faces = {k: {'texture': '#l', 'uv': side} for k in ('north', 'south', 'east', 'west')}
+        faces['up'] = faces['down'] = {'texture': '#l', 'uv': cap}
+        return {'from': f, 'to': t, 'faces': faces}
+    def link(f, t, a, b, uv):
+        u = [uv[2], uv[1], uv[0], uv[3]]
+        return {'from': f, 'to': t, 'rotation': {'origin': [8, 8, 8], 'axis': 'y', 'angle': 45},
+                'faces': {a: {'texture': '#l', 'uv': u}, b: {'texture': '#l', 'uv': uv}}}
+    return jdump({'textures': {'l': tex, 'particle': tex}, 'elements': [
+        box([5, -4.5, 5], [11, 2.5, 11], [0, 2, 6, 9], [0, 9, 6, 15]),
+        box([6, 2.5, 6], [10, 4.5, 10], [1, 0, 5, 2], [1, 10, 5, 14]),
+        link([6.5, 4.5, 8], [9.5, 8.5, 8], 'north', 'south', [11, 1, 14, 5]),
+        link([8, 4.5, 6.5], [8, 8.5, 9.5], 'west', 'east', [11, 6, 14, 10]),
+    ]})
+for l_ in ('lantern', 'soul_lantern', 'copper_lantern', 'exposed_copper_lantern', 'weathered_copper_lantern', 'oxidized_copper_lantern'):
+    files[f'assets/khutir/models/horse/{l_}.json'] = lantern_model(f'minecraft:block/{l_}')
+    model_item(f'display:horse_{l_}', f'horse/{l_}')
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

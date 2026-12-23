@@ -468,6 +468,27 @@ final class Cases {
                 check(w.getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 12).isEmpty(), "модель воза лишилась"); });
         });
 
+        t.test("ліхтар на сідлі: кріплення, хитається на бігу, заспокоюється", f -> {
+            Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.setRotation(0, 0); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
+            t.run(() -> { t.hand(ItemStack.of(Material.WAXED_COPPER_LANTERN)); p.use(h); });
+            t.ticks(20);
+            ItemDisplay[] l = new ItemDisplay[1];
+            t.run(() -> { var ds = h.getWorld().getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 4);
+                check(ds.stream().filter(d -> ITest.model(d).endsWith("/lantern_bracket")).count() == 1, "немає кріплення");
+                l[0] = ds.stream().filter(d -> ITest.model(d).endsWith("/horse_copper_lantern")).findFirst().orElseThrow(() -> new AssertionError("немає ліхтаря"));
+                check(ds.size() == 2, "зайві моделі: " + ds.size()); check(l[0].getLocation().getX() < h.getLocation().getX() - .5, "не з правого боку"); });
+            // біг: 0.45 бл./тік на південь, нерівними кроками, як від клієнта
+            float[] m = {9, -9, 0, 0};
+            for (int i = 0; i < 60; i++) { int k = i; t.run(() -> { if (k < 12) h.teleport(h.getLocation().add(0, 0, k % 3 == 0 ? .9 : k % 3 == 1 ? 0 : .45)); else h.teleport(h.getLocation().add(0, 0, .45));
+                var e = l[0].getTransformation().getLeftRotation().getEulerAnglesXYZ(new org.joml.Vector3f()); m[0] = Math.min(m[0], e.x); m[1] = Math.max(m[1], e.x); m[2] = Math.max(m[2], Math.abs(e.z)); }); t.ticks(1); }
+            t.run(() -> { System.out.println("ліхтар: " + Arrays.toString(m)); check(m[1] - m[0] > .15 && m[1] < .61 && m[0] > -.61, "розмах " + Arrays.toString(m));
+                check(l[0].isValid() && Math.abs(l[0].getLocation().distance(h.getLocation()) - 1.51) < .6, "відстав від коня"); });
+            t.ticks(130);
+            t.run(() -> { var e = l[0].getTransformation().getLeftRotation().getEulerAnglesXYZ(new org.joml.Vector3f()); check(Math.abs(e.x) + Math.abs(e.z) < .001, "не заспокоївся " + e); h.remove(); });
+            t.ticks(5);
+            t.run(() -> check(!l[0].isValid() && w.getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 6).isEmpty(), "модель лишилась"));
+        });
+
         t.test("сумки: речі не губляться", f -> {
             Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
             t.run(() -> { t.hand(ItemStack.of(Material.CHEST)); p.use(h); check(ua.khutir.horse.HorseData.bagCount(h) == 1, "сумка: " + p.chat); });

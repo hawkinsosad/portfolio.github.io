@@ -84,6 +84,7 @@ public final class HorseVisuals {
             if (!(e instanceof Horse h) || !h.isValid()) {
                 removeParts(id);
                 removeRig(id);
+                removeSwing(id);
                 removeLight(id);
                 removeHitbox(id);
                 it.remove();
@@ -100,6 +101,9 @@ public final class HorseVisuals {
             position(h, parts);
             if (ResourcePack.active() && HorseData.hasCart(h)) rig(h).update(h);
             else removeRig(id);
+            Material lantern = HorseData.lantern(h);
+            if (lantern != null && lanternModel(lantern) != null) swings.computeIfAbsent(id, k -> new LanternSwing()).update(h, lantern);
+            else removeSwing(id);
             updateCartHitbox(h);
             if (tick % 4 == 0) updateLight(h);
         }
@@ -133,7 +137,10 @@ public final class HorseVisuals {
         ItemStack sh = HorseData.shulker(h);
         if (sh != null) list.add(new Part(ItemStack.of(sh.getType()), 0, 1.35, -0.6, 0.5f));
         Material lantern = HorseData.lantern(h);
-        if (lantern != null) list.add(new Part(ItemStack.of(lantern), 0.42, 1.05, 0.35, 0.45f));
+        if (lantern != null) {
+            if (lanternModel(lantern) != null) list.add(new Part(ResourcePack.displayItem("lantern_bracket"), LANTERN_RIGHT, LANTERN_UP, LANTERN_FORWARD, 1f, 1f, 1f, true, false));
+            else list.add(new Part(ItemStack.of(lantern), 0.42, 1.05, 0.35, 0.6f));
+        }
         if (HorseData.hasCart(h) && !pack) {
             double c = CART_BACK;
             Material wood = Material.SPRUCE_PLANKS, dark = Material.DARK_OAK_PLANKS, wheel = Material.STRIPPED_DARK_OAK_LOG;
@@ -312,6 +319,103 @@ public final class HorseVisuals {
         }
     }
 
+    // ── Ліхтар: висить на кронштейні й хитається, як маятник ──
+    private final Map<UUID, LanternSwing> swings = new HashMap<>();
+    /** Вушко гака відносно коня. */
+    private static final double LANTERN_RIGHT = 0.58, LANTERN_UP = 1.3, LANTERN_FORWARD = 0.5;
+    private static final float LANTERN_SCALE = 0.75f;
+
+    /** Модель ліхтаря з паку або null (пак вимкнено чи ліхтар незнайомий — тоді звичайний предмет). */
+    private static String lanternModel(Material m) {
+        String name = "horse_" + m.getKey().getKey().replace("waxed_", "");
+        return ResourcePack.active() && ResourcePack.has("display:" + name) ? name : null;
+    }
+
+    private void removeSwing(UUID id) {
+        LanternSwing s = swings.remove(id);
+        if (s != null && s.model != null) s.model.remove();
+    }
+
+    /** Кути маятника (радіани): back — назад/вперед, out — від коня. */
+    static final class Pendulum {
+        private static final double STIFF = 0.12, DAMP = 0.1;
+        double back, out;
+        private double backV, outV, speedF, speedR, phase;
+
+        /** forward/right — на скільки кінь зсунувся за тік уперед і вправо. */
+        void step(double forward, double right) {
+            // рух вершника приходить пакетами нерівномірно — згладжуємо
+            double oldF = speedF, oldR = speedR;
+            speedF += (forward - speedF) * 0.3;
+            speedR += (right - speedR) * 0.3;
+            double run = Math.min(1, Math.hypot(speedF, speedR) / 0.5);
+            phase += 0.2 + 0.2 * run;
+            double gait = run * 0.011;
+            backV += -STIFF * back - DAMP * backV + (speedF - oldF) * 0.8 + STIFF * 0.12 * run + gait * Math.sin(phase);
+            outV += -STIFF * out - DAMP * outV - (speedR - oldR) * 0.8 + STIFF * 0.08 * run + gait * 0.4 * Math.sin(phase * 0.5);
+            back += backV;
+            out += outV;
+            if (Math.abs(back) > 0.6) {
+                back = Math.copySign(0.6, back);
+                backV = 0;
+            }
+            // до коня не пускаємо: ліхтар «торкається» боку й відскакує
+            if (out < -0.05) {
+                out = -0.05;
+                outV = Math.abs(outV) * 0.3;
+            } else if (out > 0.45) {
+                out = 0.45;
+                outV = 0;
+            }
+            if (run < 0.01 && Math.abs(back) + Math.abs(out) + Math.abs(backV) + Math.abs(outV) < 0.006) back = out = backV = outV = 0;
+        }
+    }
+
+    private static final class LanternSwing {
+        private final Pendulum p = new Pendulum();
+        private ItemDisplay model;
+        private Material type;
+        private Location last;
+        private double shownBack, shownOut;
+
+        void update(Horse h, Material lantern) {
+            Location at = place(h, new Part(null, LANTERN_RIGHT, LANTERN_UP, LANTERN_FORWARD, 1f)), now = h.getLocation();
+            if (model == null || !model.isValid() || model.getWorld() != h.getWorld() || type != lantern) {
+                if (model != null) model.remove();
+                type = lantern;
+                shownBack = shownOut = 0;
+                last = null;
+                model = h.getWorld().spawn(at, ItemDisplay.class, d -> {
+                    d.setItemStack(ResourcePack.displayItem(lanternModel(lantern)));
+                    d.setPersistent(false);
+                    d.setTeleportDuration(2);
+                    d.setInterpolationDuration(2);
+                    d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                    d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                    d.setTransformation(turn(h, 0, 0));
+                    d.getPersistentDataContainer().set(Keys.DISPLAY, PersistentDataType.BYTE, (byte) 1);
+                });
+            } else model.teleport(at);
+            double dx = last == null ? 0 : now.getX() - last.getX(), dz = last == null ? 0 : now.getZ() - last.getZ();
+            last = now;
+            if (dx * dx + dz * dz > 9) dx = dz = 0; // телепорт, а не біг
+            double rad = Math.toRadians(h.getBodyYaw()), sin = Math.sin(rad), cos = Math.cos(rad);
+            p.step(-sin * dx + cos * dz, -cos * dx - sin * dz);
+            boolean rest = p.back == 0 && p.out == 0 && (shownBack != 0 || shownOut != 0);
+            if (!rest && Math.abs(p.back - shownBack) + Math.abs(p.out - shownOut) < 0.004) return;
+            shownBack = p.back;
+            shownOut = p.out;
+            model.setInterpolationDelay(0);
+            model.setTransformation(turn(h, p.back, p.out));
+        }
+
+        private static Transformation turn(Horse h, double back, double out) {
+            float s = LANTERN_SCALE * (h.isAdult() ? 1f : 0.5f);
+            return new Transformation(new Vector3f(), new org.joml.Quaternionf().rotateZ((float) -out).rotateX((float) back),
+                    new Vector3f(s, s, s), new org.joml.Quaternionf());
+        }
+    }
+
     // ── Віз: невидима «зона кліку», щоб відкривати віз ──
     private void updateCartHitbox(Horse h) {
         UUID id = h.getUniqueId();
@@ -391,6 +495,7 @@ public final class HorseVisuals {
         stillTicks.remove(id);
         removeParts(id);
         removeRig(id);
+        removeSwing(id);
         removeLight(id);
         removeHitbox(id);
     }
