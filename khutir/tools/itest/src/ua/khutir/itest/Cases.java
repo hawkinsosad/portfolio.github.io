@@ -170,11 +170,14 @@ final class Cases {
                 Inventory top = p.bukkit().getOpenInventory().getTopInventory(); check(top.getSize() == 27, "меню не відкрилось");
                 for (int slot : new int[]{10, 12, 14}) {
                     Material m = top.getItem(slot).getType();
-                    p.bukkit().getInventory().addItem(ItemStack.of(m, 64), ItemStack.of(m, 64));
-                    int[] em = {t.count(Material.EMERALD)};
+                    p.bukkit().getInventory().clear();
+                    for (int left = 64; left > 0; left -= m.getMaxStackSize()) p.bukkit().getInventory().addItem(ItemStack.of(m, Math.min(left, m.getMaxStackSize())));
+                    p.chat.clear();
                     p.click(slot, false);
                     check(top.getItem(slot).getType() == Material.PAPER, "не виконано " + m);
-                    check(t.count(Material.EMERALD) > em[0], "немає смарагдів за " + m);
+                    int pay = 0; for (Material k : List.of(Material.EMERALD, Material.EXPERIENCE_BOTTLE, Material.LAPIS_LAZULI, Material.GOLDEN_CARROT)) pay += t.count(k);
+                    check(pay > 0 && pay <= 26, "нагорода за " + m + ": " + pay);
+                    check(p.heard("Тобі за оголошення"), "немає повідомлення: " + p.chat);
                 }
                 check(p.chat.stream().noneMatch(s -> s.contains("<lang") || s.contains("<green>")), "сирі теги в чаті: " + p.chat);
                 check(p.heard("Усі оголошення села"), "немає бонусу");
@@ -209,29 +212,188 @@ final class Cases {
             t.run(() -> check(t.box(f, "board") == null, "з'явилась знову — безкінечні дошки"));
         });
 
-        // кілька разів: корови блукають випадково
-        for (int round = 1; round <= 5; round++) t.test("годівниця: корови розмножуються, корм витрачається, вигляд #" + round, f -> {
+        t.test("дошка: нові доручення раз на 2 дні, сусідній дзвін не дає ще одних", f -> t.run(() -> {
+            long time = w.getFullTime();
+            try {
+                var m = plugin().modules().active(ua.khutir.villagers.NoticeBoardModule.class);
+                var board = m.getClass().getDeclaredMethod("board", String.class, World.class); board.setAccessible(true);
+                var shared = m.getClass().getDeclaredMethod("shared", Location.class); shared.setAccessible(true);
+                Location bell = f.getLocation(), next = bell.clone().add(60, 0, 40), far = bell.clone().add(0, 0, 5000);
+                String key = (String) shared.invoke(m, bell.clone().add(0, 0, 3000));
+                w.setFullTime(24000L * 100 + 5);
+                String first = ((org.bukkit.configuration.ConfigurationSection) board.invoke(m, key, w)).getValues(true).toString();
+                w.setFullTime(24000L * 101 + 23000);
+                check(first.equals(((org.bukkit.configuration.ConfigurationSection) board.invoke(m, key, w)).getValues(true).toString()), "доручення змінились наступного дня");
+                w.setFullTime(24000L * 102 + 5);
+                check(!first.equals(((org.bukkit.configuration.ConfigurationSection) board.invoke(m, key, w)).getValues(true).toString()), "через 2 дні нових немає");
+                check(key.equals(shared.invoke(m, bell.clone().add(60, 0, 3040))), "сусідній дзвін — окреме село");
+                check(!key.equals(shared.invoke(m, far)), "далекий дзвін — те саме село");
+                int max = 0, hard = 0;
+                for (int i = 0; i < 300; i++) {
+                    w.setFullTime(24000L * (200 + i * 2));
+                    var c = (org.bukkit.configuration.ConfigurationSection) board.invoke(m, key, w);
+                    int sum = 0; for (int k = 0; k < 3; k++) sum += c.getInt("tasks." + k + ".reward");
+                    max = Math.max(max, sum); check(c.getString("tasks.2.tier").equals("HARD"), "немає складного");
+                }
+                check(max <= 40, "забагато нагороди: " + max);
+            } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+            finally { w.setFullTime(time); }
+        }));
+
+        // кілька разів: тварини блукають випадково
+        for (int round = 1; round <= 5; round++) { Class<? extends Animals> kind = round % 2 == 0 ? Sheep.class : Cow.class;
+        t.test("годівниця: розмножуються, корм витрачається, голова в кориті #" + round, f -> {
             t.run(() -> { t.hand("farm:trough"); p.useOn(f, BlockFace.UP); });
             t.ticks(2);
             Block b = f.getRelative(0, 1, 0);
-            t.run(() -> { check(b.getState(false) instanceof Barrel, "не поставилась: " + b.getType());
-                p.useOn(b, BlockFace.UP);
-                p.bukkit().getOpenInventory().getTopInventory().addItem(ItemStack.of(Material.WHEAT, 10)); p.bukkit().closeInventory();
-                for (int i = 0; i < 2; i++) w.spawn(b.getLocation().add(2.5, 0, i + .5), Cow.class); });
-            t.ticks(3);
-            t.run(() -> { ItemDisplay d = w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(.5, .5, .5), .6).iterator().next(); check(ITest.model(d).endsWith("trough_full"), "вигляд " + ITest.model(d)); });
-            int[] calves = {0};
-            for (int i = 0; i < 14; i++) { t.ticks(40); t.run(() -> calves[0] = Math.max(calves[0], (int) w.getNearbyEntitiesByType(Cow.class, b.getLocation(), 30).stream().filter(c -> !c.isAdult()).count())); }
+            t.run(() -> { Interaction box = t.box(f, "trough"); check(box != null && b.getType() == Material.BARRIER, "не поставилась: " + b.getType());
+                check(t.count("farm:trough") == 0, "предмет не зник");
+                p.use(box); p.bukkit().getOpenInventory().getTopInventory().addItem(ItemStack.of(Material.WHEAT, 10)); p.bukkit().closeInventory();
+                check(ITest.model((ItemDisplay) Furniture.part(box, "trough")).endsWith("trough_full"), "вигляд");
+                for (int i = 0; i < 2; i++) w.spawn(b.getLocation().add(3.5, 0, i + .5), kind); });
+            int[] babies = {0}; double[] pitch = {0}, dist = {9};
+            for (int i = 0; i < 280; i++) { t.ticks(2); t.run(() -> { int n = 0;
+                for (Animals c : w.getNearbyEntitiesByType(kind, b.getLocation(), 30)) { if (!c.isAdult()) n++;
+                    double d = c.getLocation().distance(b.getLocation().add(.5, 0, .5));
+                    check(!c.getLocation().getBlock().equals(b), "залізла в корито");
+                    if (d < 2 && c.getPitch() > pitch[0]) { pitch[0] = c.getPitch(); dist[0] = d; } }
+                babies[0] = Math.max(babies[0], n); }); }
             t.run(() -> {
-                check(calves[0] == 1, "телят: " + calves[0]);
-                int left = 0; for (ItemStack i : ((Barrel) b.getState(false)).getInventory()) if (i != null) left += i.getAmount();
+                check(babies[0] == 1, "малят: " + babies[0]);
+                check(pitch[0] > 20 && dist[0] < 1.7, "голову не опускає: " + pitch[0] + "° на " + dist[0]);
+                Interaction box = t.box(f, "trough"); p.use(box);
+                int left = 0; for (ItemStack i : p.bukkit().getOpenInventory().getTopInventory()) if (i != null) left += i.getAmount();
                 check(left <= 8 && left >= 5, "корму лишилось " + left);
-                w.getNearbyEntitiesByType(Cow.class, b.getLocation(), 30).forEach(Entity::remove);
-                p.bukkit().getInventory().clear(); p.bukkit().breakBlock(b);
+                w.getNearbyEntitiesByType(kind, b.getLocation(), 30).forEach(Entity::remove);
+                p.bukkit().closeInventory(); p.bukkit().getInventory().clear(); p.attack(box);
+                check(t.count("farm:trough") == 1 && b.getType().isAir(), "не забралась");
             });
             t.ticks(2);
-            t.run(() -> { check(w.getNearbyEntitiesByType(Item.class, b.getLocation(), 4).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), "farm:trough")), "не випала годівниця");
+            int[] w1 = {0};
+            t.run(() -> { for (Item i : w.getNearbyEntitiesByType(Item.class, b.getLocation(), 4)) if (i.getItemStack().getType() == Material.WHEAT) w1[0] += i.getItemStack().getAmount();
+                check(w1[0] + t.count(Material.WHEAT) >= 5, "корм зник: " + w1[0]);
                 check(w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation(), 2).isEmpty(), "модель лишилась"); });
+        }); }
+
+        t.test("годівниця: стара бочка перетворюється з кормом, воронка підсипає, чанк зберігає вміст", f -> {
+            Block b = f.getRelative(0, 1, 0);
+            var mod = plugin().modules().active(ua.khutir.animals.TroughModule.class);
+            t.run(() -> { b.setType(Material.BARREL); Barrel bar = (Barrel) b.getState();
+                bar.getPersistentDataContainer().set(new NamespacedKey(plugin(), "trough"), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1); bar.update();
+                ((Barrel) b.getState(false)).getInventory().addItem(ItemStack.of(Material.CARROT, 40));
+                try { var d = ua.khutir.core.Module.class.getDeclaredMethod("data", String.class); d.setAccessible(true);
+                    ((ua.khutir.core.DataStore) d.invoke(mod, "trough")).get().set("troughs", new ArrayList<>(List.of(w.getName() + ";" + b.getX() + ";" + b.getY() + ";" + b.getZ())));
+                } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } });
+            t.ticks(45);
+            t.run(() -> { Interaction box = t.box(f, "trough"); check(box != null && b.getType() == Material.BARRIER, "не перетворилась: " + b.getType());
+                p.use(box); check(p.bukkit().getOpenInventory().getTopInventory().contains(Material.CARROT, 40), "морква зникла"); p.bukkit().closeInventory();
+                Block h = b.getRelative(0, 1, 0); h.setType(Material.HOPPER); ((org.bukkit.block.Hopper) h.getState(false)).getInventory().addItem(ItemStack.of(Material.WHEAT, 7)); });
+            t.ticks(125);
+            t.run(() -> { f.getChunk().removePluginChunkTicket(t); p.bukkit().teleport(w.getSpawnLocation().add(-500, 60, 0)); p.bukkit().setGravity(false); });
+            t.ticks(400);
+            check(!t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)), "чанк не вивантажився");
+            t.run(() -> { p.bukkit().setGravity(true); p.bukkit().teleport(f.getLocation().add(.5, 1, 2.5)); });
+            t.ticks(60);
+            t.run(() -> { Interaction box = t.box(f, "trough"); check(box != null, "зникла"); p.use(box); Inventory i = p.bukkit().getOpenInventory().getTopInventory();
+                check(i.contains(Material.CARROT, 40) && i.contains(Material.WHEAT, 7), "вміст: " + Arrays.toString(i.getContents())); p.bukkit().closeInventory();
+                f.setType(Material.AIR); });
+            t.ticks(45);
+            t.run(() -> check(t.box(f, "trough") == null && b.getType().isAir(), "висить у повітрі"));
+        });
+
+        t.test("вітрило: щогла з човном, команда, зняти", f -> {
+            Boat[] boat = new Boat[1];
+            t.run(() -> { boat[0] = w.spawn(f.getLocation().add(.5, 1, .5), org.bukkit.entity.boat.OakBoat.class); t.hand(ItemStack.of(Material.RED_BANNER)); p.use(boat[0]); });
+            t.ticks(6);
+            java.util.function.Supplier<List<ItemDisplay>> sail = () -> List.copyOf(w.getNearbyEntitiesByType(ItemDisplay.class, boat[0].getLocation(), 5));
+            t.run(() -> { check(sail.get().size() == 2, "частин " + sail.get().size()); check(t.count(Material.RED_BANNER) == 0, "прапор не зник");
+                check(boat[0].addPassenger(p.bukkit()), "не сів"); });
+            t.ticks(6);
+            t.run(() -> { boat[0].setRotation(77, 0); });
+            t.ticks(6);
+            t.run(() -> { check(p.bukkit().getPassengers().size() == 2, "щогла не на гравці: " + p.bukkit().getPassengers());
+                for (Entity e : p.bukkit().getPassengers()) {
+                    check(Math.abs(e.getLocation().getYaw() - boat[0].getLocation().getYaw()) < 2, "кут " + e.getLocation().getYaw() + " / " + boat[0].getLocation().getYaw());
+                    ItemDisplay d = (ItemDisplay) e; var tr = d.getTransformation(); double low = d.getLocation().getY() + tr.getTranslation().y() - tr.getScale().y() / 2 - boat[0].getLocation().getY();
+                    check(Math.abs(low - (tr.getScale().y() > 1.5 ? .1 : .72)) < .06, "висота над човном " + low);
+                    check(Math.abs(tr.getTranslation().z() + .97) < .06, "зсув " + tr.getTranslation());
+                }
+                p.nms.connection.handleChatCommand(new net.minecraft.network.protocol.game.ServerboundChatCommandPacket("season")); });
+            t.ticks(6);
+            t.run(() -> check(p.bukkit().getPassengers().isEmpty(), "щогла заважає телепорту"));
+            t.ticks(150);
+            t.run(() -> { check(p.bukkit().getPassengers().size() == 2, "щогла не повернулась"); p.bukkit().leaveVehicle(); });
+            t.ticks(6);
+            t.run(() -> { check(p.bukkit().getPassengers().isEmpty(), "щогла пішла за гравцем");
+                for (ItemDisplay d : sail.get()) check(d.getLocation().distance(boat[0].getLocation()) < .1, "щогла не на човні");
+                t.hand(ItemStack.of(Material.SHEARS)); p.use(boat[0]); });
+            t.ticks(4);
+            t.run(() -> { check(sail.get().isEmpty() && t.count(Material.RED_BANNER) == 1, "не знялось"); boat[0].remove(); });
+        });
+
+        t.test("вітрило: вітер штовхає на прямій і не смикає на повороті", f -> {
+            Boat[] boat = new Boat[1]; double[] at = new double[2]; int fy = f.getY();
+            t.run(() -> { for (int z = -4; z <= 75; z++) { w.getChunkAt(f.getX() >> 4, (f.getZ() + z) >> 4).addPluginChunkTicket(t); for (int x = -4; x <= 4; x++) f.getRelative(x, 0, z).setType(Material.WATER, false); }
+                boat[0] = w.spawn(f.getLocation().add(.5, .6, .5), org.bukkit.entity.boat.OakBoat.class); at[0] = boat[0].getZ();
+                t.hand(ItemStack.of(Material.WHITE_BANNER)); p.use(boat[0]); boat[0].addPassenger(p.bukkit());
+                try { var m = plugin().modules().active(ua.khutir.travel.SailsModule.class); var a = m.getClass().getDeclaredField("windAngle"); a.setAccessible(true); a.setDouble(m, 0); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } });
+            t.ticks(20);
+            int[] pushed = new int[2], n = {0}; double[] top = {0}; float[] yaw = {0};
+            // рухаємо човен рівно раз на тік, як клієнт: 90 тіків прямо, далі поворот
+            var task = t.sync(() -> Bukkit.getScheduler().runTaskTimer(t, () -> {
+                double v = Math.hypot(boat[0].getVelocity().getX(), boat[0].getVelocity().getZ());
+                if (v > .3) { if (n[0] < 92) { pushed[0]++; top[0] = Math.max(top[0], v); } else if (n[0] > 96) pushed[1]++; }
+                n[0]++; if (n[0] > 90) yaw[0] += 3;
+                p.nms.connection.handlePlayerInput(new net.minecraft.network.protocol.game.ServerboundPlayerInputPacket(new net.minecraft.world.entity.player.Input(true, false, false, false, false, false, false)));
+                boat[0].setVelocity(new org.bukkit.util.Vector()); double r = Math.toRadians(yaw[0]);
+                ((org.bukkit.craftbukkit.entity.CraftEntity) boat[0]).getHandle().absSnapTo(boat[0].getX() - .4 * Math.sin(r), fy + .5, boat[0].getZ() + .4 * Math.cos(r), yaw[0], 0);
+            }, 1, 1));
+            t.ticks(130);
+            t.run(() -> { task.cancel(); boat[0].remove();
+                String r = "поштовхів " + pushed[0] + ", найбільше " + top[0] + ", на повороті " + pushed[1]; Bukkit.getLogger().info("[itest] вітер: " + r);
+                check(pushed[0] > 5 && top[0] > .4 && top[0] < .56 && pushed[1] == 0, r); });
+        });
+
+        t.test("корабель Енду: капітан, ключ, елітри", f -> {
+            World end = t.sync(() -> { World e = Bukkit.getWorld("world_the_end"); return e != null ? e : Bukkit.getWorlds().stream().filter(x -> x.getEnvironment() == World.Environment.THE_END).findFirst().orElseThrow(); });
+            Location o = new Location(end, 5000, 120, 5000); ItemFrame[] fr = new ItemFrame[1]; WitherSkeleton[] cap = new WitherSkeleton[1];
+            java.util.function.Supplier<WitherSkeleton> find = () -> end.getNearbyEntitiesByType(WitherSkeleton.class, o, 60).stream().findFirst().orElse(null);
+            t.run(() -> { for (int x = -2; x <= 3; x++) for (int z = -2; z <= 3; z++) end.getChunkAt((o.getBlockX() >> 4) + x, (o.getBlockZ() >> 4) + z).addPluginChunkTicket(t); });
+            t.ticks(20);
+            t.run(() -> { Bukkit.getStructureManager().loadStructure(NamespacedKey.minecraft("end_city/ship")).place(o, true, org.bukkit.block.structure.StructureRotation.NONE, org.bukkit.block.structure.Mirror.NONE, 0, 1, new Random(1)); });
+            t.ticks(20);
+            t.run(() -> {
+                // гра вішає елітри на місці позначки «Elytra» з шаблону — робимо так само
+                for (int x = -1; x < 14; x++) for (int y = 0; y < 26; y++) for (int z = -1; z < 31; z++) {
+                    Block b = o.clone().add(x, y, z).getBlock(); if (b.getType() != Material.STRUCTURE_BLOCK) continue;
+                    String meta = ((org.bukkit.block.Structure) b.getState()).getMetadata(); b.setType(Material.AIR);
+                    if (meta.startsWith("Elytra")) fr[0] = end.spawn(b.getLocation(), ItemFrame.class, i -> { i.setFacingDirection(BlockFace.SOUTH, true); i.setItem(ItemStack.of(Material.ELYTRA)); }); }
+                check(fr[0] != null && fr[0].isValid(), "немає рамки");
+                try { var m = plugin().modules().active(ua.khutir.danger.EndShipsModule.class); var l = m.getClass().getDeclaredMethod("lockIfShip", ItemFrame.class); l.setAccessible(true); l.invoke(m, fr[0]); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+                p.bukkit().setGameMode(GameMode.SURVIVAL); p.bukkit().setInvulnerable(true);
+                Block stand = null; for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = -3; dy <= 0 && stand == null; dy++) { Block b = fr[0].getLocation().getBlock().getRelative(dx, dy, dz);
+                    if (b.getType().isAir() && b.getRelative(0, 1, 0).getType().isAir() && b.getRelative(0, -1, 0).isSolid()) stand = b; }
+                check(stand != null, "ніде стати"); p.bukkit().teleport(stand.getLocation().add(.5, 0, .5)); });
+            t.ticks(20);
+            t.run(() -> p.nms.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket()));
+            t.ticks(5);
+            t.run(() -> { p.attack(fr[0]); check(fr[0].isValid() && fr[0].getItem().getType() == Material.ELYTRA, "елітри віддались без ключа");
+                cap[0] = find.get(); check(cap[0] != null, "капітан не прокинувся: " + p.chat); check(p.heard("капітана"), "немає підказки");
+                check(cap[0].getHealth() >= 100, "здоров'я " + cap[0].getHealth());
+                Bukkit.getLogger().info("[itest] капітан за " + cap[0].getLocation().distance(p.bukkit().getLocation()) + " від гравця"); });
+            t.ticks(25);
+            t.run(() -> { check(cap[0].isValid() && cap[0].getHealth() >= 90, "капітан задихається в стіні"); p.attack(fr[0]);
+                check(end.getNearbyEntitiesByType(WitherSkeleton.class, o, 60).size() == 1, "другий капітан"); cap[0].teleport(cap[0].getLocation().add(0, -40, 0)); });
+            t.ticks(25);
+            t.run(() -> { check(cap[0].isValid() && cap[0].getLocation().distance(fr[0].getLocation()) < 12, "не повернувся з порожнечі"); cap[0].damage(10000, p.bukkit()); });
+            t.ticks(25);
+            t.run(() -> { check(t.count("end:key") == 1 && t.count("end:shard") == 1, "здобич: ключ " + t.count("end:key") + ", осколок " + t.count("end:shard"));
+                ItemStack key = t.find("end:key").clone(); p.bukkit().getInventory().clear(); p.attack(fr[0]); check(find.get() == null && p.heard("пошукай його ключ"), "капітан одразу повернувся");
+                t.hand(key); p.attack(fr[0]); check(fr[0].getItem().getType().isAir(), "ключ не відмикає"); check(t.count("end:key") == 0, "ключ не витратився");
+                check(end.getNearbyEntitiesByType(Item.class, fr[0].getLocation(), 6).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), "end:broken_elytra")), "немає елітр");
+                p.bukkit().setInvulnerable(false); p.bukkit().teleport(w.getSpawnLocation()); });
+            t.ticks(5);
+            t.run(() -> p.nms.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket()));
         });
 
         t.test("усе лишається після вивантаження чанка", f -> {

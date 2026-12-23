@@ -14,15 +14,12 @@ final class Modules {
         m.add(new ua.khutir.world.SeasonsModule(p));
         m.add(new ua.khutir.villagers.MarketModule(p));
         m.add(new ua.khutir.villagers.ApprenticeModule(p));
-        m.add(new ua.khutir.food.KitchenModule(p));
         m.add(new ua.khutir.fishing.FishingModule(p));
         m.add(new ua.khutir.animals.BeesModule(p));
-        m.add(new ua.khutir.animals.PandaModule(p));
         m.add(new ua.khutir.animals.TroughModule(p));
         m.add(new ua.khutir.decor.JarsModule(p));
         m.add(new ua.khutir.games.CardsModule(p));
         m.add(new ua.khutir.travel.TrailsModule(p));
-        m.add(new ua.khutir.travel.MinecartsModule(p));
         m.add(new ua.khutir.travel.SailsModule(p));
         m.add(new ua.khutir.travel.SignpostsModule(p));
         m.add(new ua.khutir.items.AnvilModule(p));

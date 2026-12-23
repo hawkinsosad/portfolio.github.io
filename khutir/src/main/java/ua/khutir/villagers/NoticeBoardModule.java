@@ -17,6 +17,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
@@ -35,7 +36,10 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
+import org.bukkit.util.Transformation;
 import org.jetbrains.annotations.NotNull;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
 import ua.khutir.KhutirPlugin;
 import ua.khutir.Msg;
 import ua.khutir.core.CustomItems;
@@ -47,8 +51,10 @@ import ua.khutir.util.Items;
 import java.util.*;
 
 /**
- * Дошка оголошень у селі: щодня жителі вивішують кілька простих доручень («принесіть 32 пшениці»).
- * Носити може будь-хто — прогрес спільний, а смарагди діляться між усіма, хто носив, за внеском.
+ * Дошка оголошень у селі: раз на кілька ігрових днів жителі вивішують доручення — легке, середнє і складне.
+ * Кількість доручень не залежить від кількості жителів чи дощок, а сусідні дзвони вважаються одним селом,
+ * тож розводити жителів заради нагород немає сенсу.
+ * Носити може будь-хто — прогрес спільний, а нагорода ділиться між усіма, хто носив, за внеском.
  * Дошка сама з'являється біля дзвону села, коли поруч уперше проходить гравець; її можна й скрафтити.
  */
 public class NoticeBoardModule extends Module {
@@ -57,26 +63,47 @@ public class NoticeBoardModule extends Module {
     private static final int[] TASK_SLOTS = {10, 12, 14, 16};
     private NamespacedKey recipeKey;
 
-    /** Доручення з пулу: що принести, скільки (від–до) і скільки смарагдів за штуку. */
-    private record Need(Material mat, int min, int max, double value) {}
+    /** Складність доручення: у яких межах нагорода (у смарагдах). */
+    private enum Tier {
+        EASY(2, 4, "<green>легке"), MEDIUM(5, 8, "<yellow>середнє"), HARD(10, 16, "<red>складне");
+        final int lo, hi;
+        final String label;
 
-    private static final List<Need> POOL = List.of(
-            new Need(Material.WHEAT, 20, 40, 0.12), new Need(Material.CARROT, 20, 40, 0.12),
-            new Need(Material.POTATO, 20, 40, 0.12), new Need(Material.BEETROOT, 16, 32, 0.15),
-            new Need(Material.BREAD, 8, 16, 0.4), new Need(Material.COD, 5, 12, 0.5),
-            new Need(Material.SALMON, 4, 10, 0.6), new Need(Material.PUMPKIN, 4, 10, 0.5),
-            new Need(Material.MELON_SLICE, 24, 48, 0.1), new Need(Material.SUGAR_CANE, 20, 40, 0.12),
-            new Need(Material.EGG, 8, 16, 0.3), new Need(Material.LEATHER, 5, 12, 0.5),
-            new Need(Material.WHITE_WOOL, 8, 16, 0.3), new Need(Material.PAPER, 16, 32, 0.15),
-            new Need(Material.COAL, 16, 32, 0.2), new Need(Material.IRON_INGOT, 4, 10, 1.0),
-            new Need(Material.TORCH, 32, 64, 0.06), new Need(Material.APPLE, 4, 10, 0.5),
-            new Need(Material.HONEY_BOTTLE, 2, 4, 1.2), new Need(Material.COOKED_BEEF, 8, 16, 0.4),
-            new Need(Material.BONE_MEAL, 24, 48, 0.08), new Need(Material.STRING, 8, 16, 0.25),
-            new Need(Material.ARROW, 24, 48, 0.08), new Need(Material.OAK_LOG, 24, 48, 0.1),
-            new Need(Material.COBBLESTONE, 64, 64, 0.03), new Need(Material.GLASS, 16, 32, 0.2),
-            new Need(Material.BOOK, 2, 5, 1.0), new Need(Material.SWEET_BERRIES, 16, 32, 0.1),
-            new Need(Material.DRIED_KELP, 32, 64, 0.05), new Need(Material.CLAY_BALL, 16, 32, 0.1),
-            new Need(Material.FLINT, 8, 16, 0.3), new Need(Material.COOKED_COD, 6, 12, 0.5));
+        Tier(int lo, int hi, String label) {
+            this.lo = lo;
+            this.hi = hi;
+            this.label = label;
+        }
+    }
+
+    /** Доручення з пулу: що принести і скільки (від–до). Більша кількість — ближче до верхньої нагороди. */
+    private record Need(Material mat, int min, int max) {}
+
+    private static final Map<Tier, List<Need>> POOL = Map.of(
+            Tier.EASY, List.of(
+                    new Need(Material.WHEAT, 20, 40), new Need(Material.CARROT, 20, 40), new Need(Material.POTATO, 20, 40),
+                    new Need(Material.BEETROOT, 16, 32), new Need(Material.MELON_SLICE, 24, 48), new Need(Material.SUGAR_CANE, 20, 40),
+                    new Need(Material.EGG, 8, 16), new Need(Material.COAL, 16, 32), new Need(Material.TORCH, 32, 64),
+                    new Need(Material.BONE_MEAL, 24, 48), new Need(Material.STRING, 8, 16), new Need(Material.OAK_LOG, 24, 48),
+                    new Need(Material.COBBLESTONE, 64, 64), new Need(Material.SWEET_BERRIES, 16, 32), new Need(Material.CLAY_BALL, 16, 32),
+                    new Need(Material.FLINT, 8, 16), new Need(Material.COD, 5, 10), new Need(Material.WHITE_WOOL, 8, 16)),
+            Tier.MEDIUM, List.of(
+                    new Need(Material.BREAD, 24, 40), new Need(Material.PUMPKIN, 24, 40), new Need(Material.LEATHER, 12, 20),
+                    new Need(Material.PAPER, 48, 64), new Need(Material.IRON_INGOT, 14, 24), new Need(Material.APPLE, 10, 18),
+                    new Need(Material.HONEY_BOTTLE, 5, 9), new Need(Material.COOKED_BEEF, 24, 40), new Need(Material.ARROW, 48, 64),
+                    new Need(Material.GLASS, 48, 64), new Need(Material.BOOK, 8, 14), new Need(Material.SALMON, 12, 20),
+                    new Need(Material.GUNPOWDER, 10, 18), new Need(Material.SLIME_BALL, 8, 16), new Need(Material.COOKED_COD, 20, 32),
+                    new Need(Material.REDSTONE, 40, 64), new Need(Material.COPPER_INGOT, 40, 64)),
+            Tier.HARD, List.of(
+                    new Need(Material.ENDER_PEARL, 8, 14), new Need(Material.BLAZE_ROD, 6, 12), new Need(Material.GHAST_TEAR, 1, 3),
+                    new Need(Material.PHANTOM_MEMBRANE, 4, 8), new Need(Material.CAKE, 3, 5), new Need(Material.NAUTILUS_SHELL, 2, 3),
+                    new Need(Material.GOLDEN_APPLE, 2, 4), new Need(Material.OBSIDIAN, 20, 32), new Need(Material.RABBIT_FOOT, 1, 2),
+                    new Need(Material.PRISMARINE_CRYSTALS, 16, 32), new Need(Material.AMETHYST_SHARD, 48, 64),
+                    new Need(Material.MAGMA_CREAM, 10, 18), new Need(Material.DIAMOND, 2, 4)));
+
+    /** Розмір моделі дошки відносно «1 блок = 16 пікселів». */
+    private static final float SCALE = 1.25f;
+    private static final float BOX_W = 1.4f, BOX_H = 2.35f;
 
     /** Меню дошки: прив'язане до села й до самої дошки (щоб оновити кількість папірців). */
     private static final class BoardMenu implements InventoryHolder {
@@ -108,14 +135,14 @@ public class NoticeBoardModule extends Module {
         Msg.def("board-gave", "<green>Віддано <white><n></white> шт. <gray>(<have>/<need>)");
         Msg.def("board-nothing", "<gray>У тебе немає потрібного.");
         Msg.def("board-task-done", "<gold>📌 Оголошення виконано: <white><task></white>. Нагорода — <green><reward></green>. <gray>Допомогли: <n>");
-        Msg.def("board-day-done", "<gold>📌 Усі оголошення села виконано! Жителі дякують — бонус по <green><bonus></green> кожному, хто допомагав.");
+        Msg.def("board-all-done", "<gold>📌 Усі оголошення села виконано! Жителі дякують — бонус по <green><bonus></green> кожному, хто помітно допоміг.");
         Msg.def("board-earned", "<green>📌 Тобі за оголошення: <white><n></white>.");
         Msg.def("board-earned-offline", "<green>📌 Поки тебе не було, тобі заплатили за оголошення: <white><n></white>.");
 
         CustomItems.register(ID, () -> CustomItems.build(Material.IRON_NUGGET, ID, "<gold>Дошка оголошень", "oak_sign", 16, List.of(
                 "<gray>Постав у селі (біля дзвону).",
-                "<gray>Щодня жителі вивішують доручення —",
-                "<gray>несіть потрібне всі разом, смарагди діляться за внеском.",
+                "<gray>Раз на кілька днів жителі вивішують доручення —",
+                "<gray>несіть потрібне всі разом, нагорода ділиться за внеском.",
                 "",
                 "<dark_gray>ЛКМ — забрати")));
 
@@ -146,17 +173,26 @@ public class NoticeBoardModule extends Module {
     public void onJoin(PlayerJoinEvent e) {
         Player p = e.getPlayer();
         if (recipeKey != null) p.discoverRecipe(recipeKey);
-        String path = "pending." + p.getUniqueId();
-        int n = db().getInt(path, 0);
-        if (n > 0) {
-            db().set(path, null);
-            data("boards").save();
-            later(40, () -> {
-                if (!p.isOnline()) return;
-                giveEmeralds(p, n);
-                Msg.send(p, "board-earned-offline", "n", Msg.emeralds(n));
-            });
+        String id = p.getUniqueId().toString();
+        Map<Material, Integer> owed = new LinkedHashMap<>();
+        int old = db().getInt("pending." + id, 0); // до версії з різними нагородами тут були лише смарагди
+        if (old > 0) owed.put(Material.EMERALD, old);
+        ConfigurationSection s = db().getConfigurationSection("owed." + id);
+        if (s != null) for (String k : s.getKeys(false)) {
+            Material m = Material.matchMaterial(k);
+            if (m != null && s.getInt(k) > 0) owed.merge(m, s.getInt(k), Integer::sum);
         }
+        if (owed.isEmpty()) return;
+        later(40, () -> {
+            if (!p.isOnline()) return; // борг лишається до наступного входу
+            db().set("pending." + id, null);
+            db().set("owed." + id, null);
+            data("boards").save();
+            owed.forEach((m, n) -> {
+                give(p, m, n);
+                Msg.sendWith(p, "board-earned-offline", Placeholder.component("n", amount(m, n)));
+            });
+        });
     }
 
     // ═════════ Ставимо / забираємо ═════════
@@ -174,10 +210,22 @@ public class NoticeBoardModule extends Module {
     }
 
     private Interaction place(Location at, float yaw) {
-        Interaction box = Furniture.spawnBox(at, 1.0f, 1.9f, KIND, "");
+        Interaction box = Furniture.spawnBox(at, BOX_W, BOX_H, KIND, "");
         Furniture.spawnModel(box, at, "board_3", yaw, "board");
+        resize(box);
         at.getWorld().playSound(at, Sound.BLOCK_WOOD_PLACE, 1f, 0.9f);
         return box;
+    }
+
+    /** Модель більша за 1 блок; дошки, поставлені старішою версією, теж підганяємо. */
+    private static void resize(Interaction box) {
+        if (box.getInteractionHeight() != BOX_H) {
+            box.setInteractionWidth(BOX_W);
+            box.setInteractionHeight(BOX_H);
+        }
+        if (Furniture.part(box, "board") instanceof ItemDisplay d && d.getTransformation().getScale().x() != SCALE)
+            d.setTransformation(new Transformation(new Vector3f(0, (SCALE - 1) / 2, 0), new AxisAngle4f(),
+                    new Vector3f(SCALE, SCALE, SCALE), new AxisAngle4f()));
     }
 
     // подія приходить уже скасованою (Interaction не можна «вдарити») — тому без ignoreCancelled
@@ -199,7 +247,10 @@ public class NoticeBoardModule extends Module {
     private void supportTick() {
         for (World w : plugin.getServer().getWorlds())
             for (Interaction box : w.getEntitiesByClass(Interaction.class))
-                if (KIND.equals(Furniture.kind(box)) && !Furniture.supported(box)) breakBoard(box, null);
+                if (KIND.equals(Furniture.kind(box))) {
+                    if (!Furniture.supported(box)) breakBoard(box, null);
+                    else if (box.getInteractionHeight() != BOX_H) resize(box);
+                }
     }
 
     // ═════════ Дошка сама з'являється біля дзвону ═════════
@@ -260,32 +311,97 @@ public class NoticeBoardModule extends Module {
         return w.getFullTime() / 24000L;
     }
 
-    /** Секція села на сьогодні (якщо день змінився — нові доручення). */
+    private int period() {
+        return Math.max(1, sec().getInt("days-between", 2));
+    }
+
+    /** Поточні доручення села. Нові з'являються, лише коли від попередніх минуло days-between ігрових днів. */
     private ConfigurationSection board(String village, World w) {
         String base = "villages." + village;
         long day = today(w);
         ConfigurationSection s = db().getConfigurationSection(base);
-        if (s != null && s.getLong("day", -1) == day) return s;
+        if (s != null) {
+            long age = day - s.getLong("day", Long.MIN_VALUE / 2);
+            if (age >= 0 && age < period()) return s;
+            if (age < 0) { // час у світі відмотали назад — це не привід давати нові доручення
+                s.set("day", day);
+                return s;
+            }
+        }
         db().set(base, null);
         s = db().createSection(base);
         s.set("day", day);
         Random r = new Random(village.hashCode() * 31L + day);
-        List<Need> pool = new ArrayList<>(POOL);
-        Collections.shuffle(pool, r);
-        int n = Math.max(1, Math.min(TASK_SLOTS.length, sec().getInt("tasks-per-day", 3)));
+        int n = Math.max(1, Math.min(TASK_SLOTS.length, sec().getInt("tasks", 3)));
         double mult = sec().getDouble("reward-multiplier", 1.0);
+        Set<Material> used = new HashSet<>();
         for (int i = 0; i < n; i++) {
-            Need need = pool.get(i);
-            int amount = need.min() + (need.max() > need.min() ? r.nextInt(need.max() - need.min() + 1) : 0);
-            int reward = (int) Math.max(1, Math.min(20, Math.round(amount * need.value() * mult)));
+            Tier tier = Tier.values()[i % Tier.values().length];
+            List<Need> pool = POOL.get(tier);
+            Need need;
+            do need = pool.get(r.nextInt(pool.size())); while (!used.add(need.mat()));
+            int amount = need.min() + r.nextInt(need.max() - need.min() + 1);
+            double part = need.max() == need.min() ? 0.5 : (amount - need.min()) / (double) (need.max() - need.min());
+            double worth = (tier.lo + (tier.hi - tier.lo) * part) * mult;
+            // чим платять: здебільшого смарагди, інколи щось інше приблизно тієї ж ціни
+            Material pay = Material.EMERALD;
+            int kind = r.nextInt(10);
+            if (tier != Tier.EASY && kind >= 6) {
+                if (kind <= 7) {
+                    pay = Material.EXPERIENCE_BOTTLE;
+                    worth *= 0.7;
+                } else if (kind == 8) {
+                    pay = Material.LAPIS_LAZULI;
+                    worth *= 1.5;
+                } else pay = Material.GOLDEN_CARROT;
+            }
             ConfigurationSection t = s.createSection("tasks." + i);
             t.set("item", need.mat().name());
             t.set("need", amount);
             t.set("have", 0);
-            t.set("reward", reward);
+            t.set("tier", tier.name());
+            t.set("reward", (int) Math.max(1, Math.round(worth)));
+            t.set("pay", pay.name());
         }
         data("boards").save();
         return s;
+    }
+
+    private static Material payOf(ConfigurationSection t) {
+        Material m = Material.matchMaterial(t.getString("pay", "EMERALD"));
+        return m == null ? Material.EMERALD : m;
+    }
+
+    /** «5 смарагдів» або «5 × Пляшечка досвіду» мовою гравця. */
+    private static Component amount(Material m, int n) {
+        return m == Material.EMERALD ? Component.text(Msg.emeralds(n))
+                : Component.text(n + " × ").append(Component.translatable(m.translationKey()));
+    }
+
+    /**
+     * Дзвони поруч — одне село: ще один дзвін із жителями не дає ще одного набору доручень.
+     * Повертає ключ уже відомого села в радіусі share-radius або власний ключ дзвону.
+     */
+    private String shared(Location bell) {
+        String own = Villages.key(bell);
+        ConfigurationSection all = db().getConfigurationSection("villages");
+        if (all == null || all.contains(own)) return own;
+        double r = sec().getDouble("share-radius", 128), best = r * r;
+        String prefix = bell.getWorld().getName() + "_", out = own;
+        for (String k : all.getKeys(false)) {
+            if (!k.startsWith(prefix)) continue;
+            String[] f = k.substring(prefix.length()).split("_");
+            if (f.length != 3) continue;
+            try {
+                double dx = Integer.parseInt(f[0]) - bell.getBlockX(), dz = Integer.parseInt(f[2]) - bell.getBlockZ();
+                if (dx * dx + dz * dz <= best) {
+                    best = dx * dx + dz * dz;
+                    out = k;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
     }
 
     private static List<ConfigurationSection> tasks(ConfigurationSection board) {
@@ -301,7 +417,7 @@ public class NoticeBoardModule extends Module {
     }
 
     /** Село, до якого належить дошка: найближчий дзвін серед жителів у радіусі 48 блоків. */
-    private static String villageOf(Interaction box) {
+    private String villageOf(Interaction box) {
         Location l = box.getLocation();
         Location best = null;
         double bestD = Double.MAX_VALUE;
@@ -314,7 +430,7 @@ public class NoticeBoardModule extends Module {
                 best = bell;
             }
         }
-        return best == null ? null : Villages.key(best);
+        return best == null ? null : shared(best);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -365,8 +481,11 @@ public class NoticeBoardModule extends Module {
             String what = t.getInt("need") + " × <lang:" + m.translationKey() + ">";
             im.customName(Msg.item(ok ? "<green>✔ Виконано: <white>" + what : "<yellow>Принесіть " + what));
             List<Component> lore = new ArrayList<>();
+            for (Tier tier : Tier.values()) if (tier.name().equals(t.getString("tier"))) lore.add(Msg.item("<gray>Доручення: " + tier.label));
             lore.add(Msg.item("<gray>Зібрано: <white>" + Math.min(t.getInt("have"), t.getInt("need")) + "/" + t.getInt("need")));
-            lore.add(Msg.item("<gray>Нагорода: <green>" + Msg.emeralds(t.getInt("reward"))));
+            Material pay = payOf(t);
+            lore.add(Msg.item("<gray>Нагорода: <green>" + (pay == Material.EMERALD ? Msg.emeralds(t.getInt("reward"))
+                    : t.getInt("reward") + " × <lang:" + pay.translationKey() + ">")));
             lore.add(Msg.item("<dark_gray>ділиться між усіма, хто носив"));
             ConfigurationSection c = t.getConfigurationSection("by");
             if (c != null && !c.getKeys(false).isEmpty()) {
@@ -387,9 +506,10 @@ public class NoticeBoardModule extends Module {
         }
         ItemStack info = ItemStack.of(Material.CLOCK);
         ItemMeta cm = info.getItemMeta();
-        cm.customName(Msg.item("<gold>Нові оголошення — завтра"));
+        int left = (int) Math.max(1, board.getLong("day") + period() - today(w));
+        cm.customName(Msg.item("<gold>Нові оголошення — " + (left == 1 ? "завтра" : "через " + Msg.plural(left, "день", "дні", "днів"))));
         cm.lore(List.of(Msg.item("<gray>Виконай усі — і жителі дадуть бонус"),
-                Msg.item("<gray>кожному, хто допомагав: <green>" + Msg.emeralds(sec().getInt("all-done-bonus", 2)))));
+                Msg.item("<gray>кожному, хто помітно допоміг: <green>" + Msg.emeralds(sec().getInt("all-done-bonus", 2)))));
         info.setItemMeta(cm);
         inv.setItem(22, info);
         if (menu.box != null && menu.box.isValid())
@@ -467,31 +587,33 @@ public class NoticeBoardModule extends Module {
         Map<String, Integer> by = new LinkedHashMap<>();
         ConfigurationSection c = t.getConfigurationSection("by");
         if (c != null) for (String k : c.getKeys(false)) by.put(k, c.getInt(k));
-        pay(split(reward, by));
+        Material kind = payOf(t);
+        pay(split(reward, by), kind);
         Component task = Component.text(t.getInt("need") + " × ").append(Component.translatable(m.translationKey()));
         Location at = menu.box != null && menu.box.isValid() ? menu.box.getLocation() : null;
         for (Player p : (at == null ? plugin.getServer().getOnlinePlayers() : at.getNearbyPlayers(64)))
-            Msg.sendWith(p, "board-task-done", Placeholder.component("task", task), Placeholder.unparsed("reward", Msg.emeralds(reward)),
+            Msg.sendWith(p, "board-task-done", Placeholder.component("task", task), Placeholder.component("reward", amount(kind, reward)),
                     Placeholder.unparsed("n", String.valueOf(by.size())));
         if (at != null) at.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, at.clone().add(0, 1.2, 0), 12, 0.5, 0.5, 0.5, 0);
         History.first("notice-board", "📌", "На дошці оголошень уперше виконали доручення жителів.");
 
-        // усі доручення дня виконано — бонус усім, хто допомагав
+        // усі доручення виконано — бонус тим, хто допомагав
         boolean all = true;
         Set<String> helpers = new LinkedHashSet<>();
         for (ConfigurationSection o : tasks(board)) {
             if (!done(o)) all = false;
             ConfigurationSection oc = o.getConfigurationSection("by");
-            if (oc != null) helpers.addAll(oc.getKeys(false));
+            // бонус — лише за помітний внесок (від 10% доручення), а не за одну здану морквину
+            if (oc != null) for (String k : oc.getKeys(false)) if (oc.getInt(k) * 10 >= o.getInt("need")) helpers.add(k);
         }
         if (all && !board.getBoolean("bonus-paid")) {
             board.set("bonus-paid", true);
             int bonus = sec().getInt("all-done-bonus", 2);
             Map<String, Integer> pays = new LinkedHashMap<>();
             for (String h : helpers) pays.put(h, bonus);
-            if (bonus > 0) pay(pays);
+            if (bonus > 0) pay(pays, Material.EMERALD);
             for (Player p : (at == null ? plugin.getServer().getOnlinePlayers() : at.getNearbyPlayers(64)))
-                Msg.send(p, "board-day-done", "bonus", Msg.emeralds(bonus));
+                Msg.send(p, "board-all-done", "bonus", Msg.emeralds(bonus));
             if (at != null) for (Villager v : at.getNearbyEntitiesByType(Villager.class, 32))
                 v.getWorld().spawnParticle(Particle.HAPPY_VILLAGER, v.getLocation().add(0, 2, 0), 5, 0.3, 0.3, 0.3, 0);
         }
@@ -515,26 +637,22 @@ public class NoticeBoardModule extends Module {
         return out;
     }
 
-    private void pay(Map<String, Integer> pays) {
+    private void pay(Map<String, Integer> pays, Material kind) {
         for (Map.Entry<String, Integer> en : pays.entrySet()) {
             int n = en.getValue();
             if (n <= 0) continue;
             Player p = Bukkit.getPlayer(UUID.fromString(en.getKey()));
             if (p != null) {
-                giveEmeralds(p, n);
-                Msg.send(p, "board-earned", "n", Msg.emeralds(n));
+                give(p, kind, n);
+                Msg.sendWith(p, "board-earned", Placeholder.component("n", amount(kind, n)));
             } else {
-                String path = "pending." + en.getKey();
+                String path = "owed." + en.getKey() + "." + kind.name();
                 db().set(path, db().getInt(path, 0) + n);
             }
         }
     }
 
-    private static void giveEmeralds(Player p, int n) {
-        while (n > 0) {
-            int k = Math.min(64, n);
-            Items.give(p, ItemStack.of(Material.EMERALD, k));
-            n -= k;
-        }
+    private static void give(Player p, Material m, int n) {
+        for (; n > 0; n -= m.getMaxStackSize()) Items.give(p, ItemStack.of(m, Math.min(m.getMaxStackSize(), n)));
     }
 }

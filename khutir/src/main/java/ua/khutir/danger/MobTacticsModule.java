@@ -6,7 +6,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import ua.khutir.KhutirPlugin;
-import ua.khutir.Msg;
 import ua.khutir.core.Module;
 
 import java.util.HashMap;
@@ -26,7 +25,6 @@ public final class MobTacticsModule extends Module {
 
     @Override
     protected void onEnable() {
-        Msg.def("tactics-help", "<gray>Зомбі покликав підмогу…");
     }
 
     @Override
@@ -52,10 +50,8 @@ public final class MobTacticsModule extends Module {
             z.setTarget(p);
             called++;
         }
-        if (called > 0) {
-            victim.getWorld().playSound(victim, Sound.ENTITY_ZOMBIE_AMBIENT, 1.2f, 0.6f);
-            Msg.actionBar(p, "tactics-help");
-        }
+        // без повідомлень: гравець має сам здогадатися, лише глухе гарчання
+        if (called > 0) victim.getWorld().playSound(victim, Sound.ENTITY_ZOMBIE_AMBIENT, 1.2f, 0.6f);
         if (helpCooldown.size() > 2000) helpCooldown.values().removeIf(t -> t < now);
     }
 }
