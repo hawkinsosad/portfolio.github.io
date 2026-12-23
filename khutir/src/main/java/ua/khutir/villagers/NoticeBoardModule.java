@@ -157,7 +157,7 @@ public class NoticeBoardModule extends Module {
         for (Player p : plugin.getServer().getOnlinePlayers()) p.discoverRecipe(recipeKey);
 
         every(40, this::supportTick);
-        if (sec().getBoolean("auto-place", true)) every(20L * 30, this::autoPlaceTick);
+        if (sec().getBoolean("auto-place", true)) every(20L * 5, this::autoPlaceTick);
     }
 
     @Override
@@ -259,12 +259,12 @@ public class NoticeBoardModule extends Module {
         Set<String> seen = new HashSet<>();
         for (Player p : plugin.getServer().getOnlinePlayers()) {
             if (p.getWorld().getEnvironment() != World.Environment.NORMAL) continue;
-            for (Villager v : p.getLocation().getNearbyEntitiesByType(Villager.class, 48)) {
-                Location bell = Villages.bell(v);
-                if (bell == null) continue;
+            for (Location bell : Villages.bells(p.getLocation(), 5)) {
                 String key = Villages.key(bell);
                 if (!seen.add(key) || db().getBoolean("auto." + key)) continue;
-                if (!bell.isChunkLoaded() || hasBoardNear(bell, 40)) {
+                // сутності вантажаться пізніше за блоки: без них не видно ні жителів, ні вже поставленої дошки
+                if (!entitiesLoaded(bell, 40) || bell.getNearbyEntitiesByType(Villager.class, 48).isEmpty()) continue;
+                if (hasBoardNear(bell, 40)) {
                     db().set("auto." + key, true);
                     continue;
                 }
@@ -278,6 +278,13 @@ public class NoticeBoardModule extends Module {
         }
     }
 
+    private static boolean entitiesLoaded(Location l, int r) {
+        for (int x = l.getBlockX() - r >> 4; x <= l.getBlockX() + r >> 4; x++)
+            for (int z = l.getBlockZ() - r >> 4; z <= l.getBlockZ() + r >> 4; z++)
+                if (!l.getWorld().isChunkLoaded(x, z) || !l.getWorld().getChunkAt(x, z).isEntitiesLoaded()) return false;
+        return true;
+    }
+
     private static boolean hasBoardNear(Location l, double r) {
         for (Entity e : l.getWorld().getNearbyEntities(l, r, 16, r))
             if (KIND.equals(Furniture.kind(e))) return true;
@@ -287,14 +294,16 @@ public class NoticeBoardModule extends Module {
     /** Вільне місце біля дзвону: твердий блок знизу, два блоки повітря зверху. */
     private static Location findSpot(Location bell) {
         World w = bell.getWorld();
-        int[][] offs = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {3, 2}, {-3, 2}, {3, -2}, {-3, -2}, {2, 3}, {-2, 3}, {2, -3}, {-2, -3},
-                {4, 0}, {-4, 0}, {0, 4}, {0, -4}};
+        List<int[]> offs = new ArrayList<>(List.of(new int[][]{{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {3, 2}, {-3, 2}, {3, -2}, {-3, -2},
+                {2, 3}, {-2, 3}, {2, -3}, {-2, -3}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}}));
+        // тісно біля самого дзвону — шукаємо трохи далі
+        for (int r = 4; r <= 9; r++) for (int k = -r; k <= r; k++) offs.addAll(List.of(new int[][]{{r, k}, {-r, k}, {k, r}, {k, -r}}));
         for (int[] o : offs) {
             int x = bell.getBlockX() + o[0], z = bell.getBlockZ() + o[1];
             for (int dy = 2; dy >= -3; dy--) {
                 Block ground = w.getBlockAt(x, bell.getBlockY() + dy - 1, z);
                 Block a = ground.getRelative(0, 1, 0), b = ground.getRelative(0, 2, 0);
-                if (!ground.isSolid() || ground.getType().isInteractable()) continue;
+                if (!ground.isSolid() || ground.getType().isInteractable() || ground.getType() == Material.FARMLAND) continue;
                 if (!(a.getType().isAir() || a.isReplaceable()) || !b.getType().isAir()) continue;
                 if (a.isLiquid() || ground.isLiquid()) continue;
                 Location l = new Location(w, x + 0.5, ground.getY() + 1, z + 0.5);
@@ -416,16 +425,15 @@ public class NoticeBoardModule extends Module {
         return t.getInt("have") >= t.getInt("need");
     }
 
-    /** Село, до якого належить дошка: найближчий дзвін серед жителів у радіусі 48 блоків. */
+    /** Село, до якого належить дошка: найближчий дзвін у радіусі 48 блоків, якщо поруч є жителі. */
     private String villageOf(Interaction box) {
         Location l = box.getLocation();
         Location best = null;
         double bestD = Double.MAX_VALUE;
-        for (Villager v : l.getNearbyEntitiesByType(Villager.class, 48)) {
-            Location bell = Villages.bell(v);
-            if (bell == null) continue;
+        if (l.getNearbyEntitiesByType(Villager.class, 48).isEmpty()) return null;
+        for (Location bell : Villages.bells(l, 3)) {
             double d = bell.distanceSquared(l);
-            if (d < bestD) {
+            if (d <= 48 * 48 && d < bestD) {
                 bestD = d;
                 best = bell;
             }

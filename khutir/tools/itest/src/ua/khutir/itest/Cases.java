@@ -201,6 +201,32 @@ final class Cases {
             } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
         }));
 
+        // справжні згенеровані села: у кожному, де є дзвін і жителі, має з'явитися дошка
+        for (var kind : List.of(org.bukkit.generator.structure.Structure.VILLAGE_DESERT, org.bukkit.generator.structure.Structure.VILLAGE_PLAINS, org.bukkit.generator.structure.Structure.VILLAGE_SAVANNA,
+                org.bukkit.generator.structure.Structure.VILLAGE_TAIGA, org.bukkit.generator.structure.Structure.VILLAGE_SNOWY)) t.test("село: дошка біля дзвону " + kind.getKey().getKey(), f -> {
+            World o = t.sync(() -> { World x = Bukkit.getWorld("itest_villages"); return x != null ? x : Bukkit.createWorld(new WorldCreator("itest_villages").seed(12345)); }); StringBuilder bad = new StringBuilder(); int seen = 0;
+            for (int n = 0; n < 2; n++) { int nn = n;
+                var hit = t.sync(() -> o.locateNearestStructure(new Location(o, nn * 3000, 64, nn * 2000 - 2000), kind, 200, false)); if (hit == null) continue;
+                Location at = hit.getLocation();
+                t.run(() -> { o.setTime(1000); o.setSpawnFlags(false, true); p.bukkit().setGameMode(GameMode.CREATIVE); p.bukkit().setAllowFlight(true); p.bukkit().setFlying(true); at.setY(o.getHighestBlockYAt(at) + 12); p.bukkit().teleport(at); });
+                t.ticks(10); t.run(() -> p.nms.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket()));
+                // світ генерується на ходу: чекаємо на дошку, а потім дивимось, що не з'явилась друга
+                for (int k = 0; k < 60 && t.sync(() -> p.bukkit().getLocation().getNearbyEntitiesByType(Interaction.class, 90).isEmpty()); k++) t.ticks(25);
+                t.ticks(250);
+                String r = t.sync(() -> { List<Block> bells = new ArrayList<>(); int cx = p.bukkit().getChunk().getX(), cz = p.bukkit().getChunk().getZ();
+                    for (int x = -5; x <= 5; x++) for (int z = -5; z <= 5; z++) if (o.isChunkLoaded(cx + x, cz + z)) for (var bs : o.getChunkAt(cx + x, cz + z).getTileEntities(b -> b.getType() == Material.BELL, false)) bells.add(bs.getBlock());
+                    var vs = p.bukkit().getLocation().getNearbyEntitiesByType(Villager.class, 90); long know = vs.stream().filter(v -> v.getMemory(MemoryKey.MEETING_POINT) != null).count();
+                    long boards = p.bukkit().getLocation().getNearbyEntitiesByType(Interaction.class, 90).stream().filter(b -> "board".equals(Furniture.kind(b))).count();
+                    return "дзвонів " + bells.size() + " " + bells.stream().map(b -> b.getX() + "," + b.getY() + "," + b.getZ() + " жит48=" + b.getLocation().getNearbyEntitiesByType(Villager.class, 48).size()).toList() + " жителів " + vs.size() + " знають дзвін " + know + " дощок " + boards + " гравець " + p.bukkit().getLocation().toVector(); });
+                Bukkit.getLogger().info("[itest] " + kind.getKey().getKey() + ": " + r);
+                if (!r.contains("дзвонів 0") && !r.contains(" жителів 0 ")) { seen++; if (!r.contains("дощок 1 ")) bad.append(r).append("; "); }
+            }
+            // повертаємо гравця як був: виживання, тестовий світ, клієнт «завантажився»
+            t.run(() -> { p.bukkit().setFlying(false); p.bukkit().setAllowFlight(false); p.bukkit().setGameMode(GameMode.SURVIVAL); p.bukkit().teleport(w.getSpawnLocation()); });
+            t.ticks(5); t.run(() -> p.nms.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket()));
+            check(seen > 0, "сіл із дзвоном не знайшлось"); check(bad.isEmpty(), "дощок не одна: " + bad);
+        });
+
         t.test("дошка: сама з'являється біля дзвону (1 раз)", f -> {
             t.run(() -> { Block bell = f.getRelative(0, 1, -2); bell.setType(Material.BELL);
                 w.spawn(f.getLocation().add(-2, 1, -2), Villager.class, x -> { x.setAI(false); x.setMemory(MemoryKey.MEETING_POINT, bell.getLocation()); }); });

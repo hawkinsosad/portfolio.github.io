@@ -9,6 +9,6 @@ OUT=$(mktemp -d); CP="$(ls "$SRV"/versions/*/paper-*.jar):$HERE/../../target/cla
 cp "$HERE/plugin.yml" "$OUT/"
 "$JH/bin/jar" cf "$SRV/plugins/KhutirITest.jar" -C "$OUT" .
 cp "$HERE"/../../target/Khutir-*.jar "$SRV/plugins/"
-rm -rf "$SRV"/itest "$SRV"/world/dimensions/minecraft/itest "$SRV/plugins/Khutir" "$SRV/itest-report.txt"
+rm -rf "$SRV"/itest "$SRV"/world/dimensions/minecraft/itest "$SRV"/itest_villages "$SRV"/world/dimensions/minecraft/itest_villages "$SRV/plugins/Khutir" "$SRV/itest-report.txt"
 cd "$SRV"; "$JH/bin/java" -Xmx4G -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 "-Ditest.only=$2" -jar paper.jar --nogui > itest.log 2>&1 < /dev/null || true
 cat itest-report.txt
