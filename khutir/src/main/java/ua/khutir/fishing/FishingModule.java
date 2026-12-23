@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.player.PlayerFishEvent;
@@ -57,7 +58,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class FishingModule extends Module {
     public static final String NOTE_ID = "fishing:note";
     public static final String TRAP_ID = "fishing:trap";
-    private NamespacedKey trapKey, trapRecipe, trapDisplayKey;
+    private NamespacedKey trapKey, trapUsesKey, trapRecipe, trapDisplayKey;
     private final Set<String> traps = new HashSet<>();
 
     public FishingModule(KhutirPlugin plugin) {
@@ -70,6 +71,7 @@ public final class FishingModule extends Module {
     @Override
     protected void onEnable() {
         trapKey = key("fishing_trap");
+        trapUsesKey = key("fishing_trap_uses");
         Msg.def("fish-record", "<gold>🎣 Новий рекорд! <white><player></white> впіймав <white><fish></white> вагою <gold><weight> кг</gold>!");
         Msg.def("fish-rare", "<aqua>🎣 Рідкісний улов: <white><fish></white> <gray>(<weight> кг)");
         Msg.def("fish-legend", "<gold>🎣 <white><player></white> впіймав легендарну рибу: <white><fish></white> <gold>(<weight> кг)</gold>!");
@@ -77,13 +79,13 @@ public final class FishingModule extends Module {
         Msg.def("note-read", "<gray>📜 У записці нерозбірливо написано: <white>«<hint>»</white>");
         Msg.def("note-empty", "<gray>📜 Записка розмокла — нічого не розібрати.");
         Msg.def("trap-placed", "<green>Риболовну пастку встановлено. <gray>Вона ловить рибу, якщо поруч щонайменше 2 блоки води.");
+        Msg.def("trap-empty-first", "<gray>Пастка зламана. Спершу забери з неї улов.");
         Msg.def("records-header", "<gold>🏆 Рекорди риболовлі");
         Msg.def("records-empty", "<gray>Рекордів ще немає. Час рибалити!");
 
         CustomItems.register(NOTE_ID, () -> CustomItems.build(Material.IRON_NUGGET, NOTE_ID, "<yellow>Записка в пляшці",
                 "glass_bottle", 16, List.of("<gray>Хтось кинув її в море…", "", "<dark_gray>ПКМ — прочитати")));
-        CustomItems.register(TRAP_ID, () -> CustomItems.build(Material.BARREL, TRAP_ID, "<aqua>Риболовна пастка",
-                null, 0, List.of("<gray>Постав у воду (поруч ≥ 2 блоки води).", "<gray>Час від часу сама ловить рибу.")));
+        CustomItems.register(TRAP_ID, () -> trapItem(0));
         CustomItems.placeable(TRAP_ID);
 
         trapRecipe = key("fishing_trap_recipe");
@@ -280,6 +282,8 @@ public final class FishingModule extends Module {
     public void onPlace(BlockPlaceEvent e) {
         if (!CustomItems.is(e.getItemInHand(), TRAP_ID) || !(e.getBlockPlaced().getState() instanceof Barrel barrel)) return;
         barrel.getPersistentDataContainer().set(trapKey, PersistentDataType.BYTE, (byte) 1);
+        barrel.getPersistentDataContainer().set(trapUsesKey, PersistentDataType.INTEGER,
+                e.getItemInHand().getPersistentDataContainer().getOrDefault(trapUsesKey, PersistentDataType.INTEGER, 0));
         barrel.customName(Msg.item("<dark_aqua>Риболовна пастка"));
         barrel.update();
         traps.add(locKey(e.getBlockPlaced()));
@@ -287,7 +291,39 @@ public final class FishingModule extends Module {
         Msg.send(e.getPlayer(), "trap-placed");
     }
 
-    /** Зламана пастка повертається пасткою (вміст випадає як у звичайної бочки). */
+    private int maxCatches() {
+        return Math.max(1, sec().getInt("trap-max-catches", 15));
+    }
+
+    private int uses(Barrel trap) {
+        return trap.getPersistentDataContainer().getOrDefault(trapUsesKey, PersistentDataType.INTEGER, 0);
+    }
+
+    private boolean broken(Barrel trap) {
+        return uses(trap) >= maxCatches();
+    }
+
+    /** Предмет-пастка; знос переноситься разом із нею, тож зняти й поставити наново — не лагодить. */
+    private ItemStack trapItem(int uses) {
+        int max = maxCatches();
+        ItemStack it = CustomItems.build(Material.BARREL, TRAP_ID, "<aqua>Риболовна пастка", null, 0, List.of(
+                "<gray>Постав у воду (поруч ≥ 2 блоки води).", "<gray>Час від часу сама ловить рибу.",
+                uses == 0 ? "<gray>Зловить <white>" + max + "</white> предметів і зламається."
+                        : "<gray>Лишилось: <white>" + Math.max(0, max - uses) + "</white> з " + max));
+        if (uses > 0) it.editPersistentDataContainer(c -> c.set(trapUsesKey, PersistentDataType.INTEGER, uses));
+        return it;
+    }
+
+    /** Зламану пастку можна розібрати лише порожньою: улов сам не випадає. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBreakTrap(BlockBreakEvent e) {
+        if (!(e.getBlock().getState(false) instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) return;
+        if (!broken(barrel) || barrel.getInventory().isEmpty()) return;
+        e.setCancelled(true);
+        Msg.actionBar(e.getPlayer(), "trap-empty-first");
+    }
+
+    /** Ціла пастка повертається пасткою (вміст випадає як у звичайної бочки), від зламаної лишаються палиці. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDrop(BlockDropItemEvent e) {
         if (!(e.getBlockState() instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) return;
@@ -295,9 +331,7 @@ public final class FishingModule extends Module {
         removeDisplay(e.getBlock());
         for (Item it : e.getItems()) {
             if (it.getItemStack().getType() == Material.BARREL && !CustomItems.isCustom(it.getItemStack())) {
-                ItemStack trap = CustomItems.create(TRAP_ID);
-                trap.setAmount(it.getItemStack().getAmount());
-                it.setItemStack(trap);
+                it.setItemStack(broken(barrel) ? ItemStack.of(Material.STICK, 2) : trapItem(uses(barrel)));
                 break;
             }
         }
@@ -312,18 +346,29 @@ public final class FishingModule extends Module {
             int x = Integer.parseInt(f[1]), y = Integer.parseInt(f[2]), z = Integer.parseInt(f[3]);
             if (!w.isChunkLoaded(x >> 4, z >> 4)) continue;
             Block b = w.getBlockAt(x, y, z);
-            if (!(b.getState() instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) {
+            if (!(b.getState(false) instanceof Barrel barrel) || !barrel.getPersistentDataContainer().has(trapKey)) {
                 removeDisplay(b);
                 it.remove();
                 continue;
             }
             ensureDisplay(b);
+            if (broken(barrel)) continue;
             int water = 0;
             for (BlockFace face : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST, BlockFace.DOWN}) {
                 if (b.getRelative(face).getType() == Material.WATER) water++;
             }
             if (water < 2 || r.nextDouble() > sec().getDouble("trap-catch-chance", 0.5)) continue;
-            barrel.getInventory().addItem(trapCatch(b)); // якщо бочка повна — улов просто не поміщається
+            ItemStack got = trapCatch(b);
+            got.setAmount(1); // один улов — один предмет
+            if (!barrel.getInventory().addItem(got).isEmpty()) continue; // повна — нічого не зловила й не зносилась
+            int uses = uses(barrel) + 1;
+            barrel.getPersistentDataContainer().set(trapUsesKey, PersistentDataType.INTEGER, uses);
+            if (uses >= maxCatches()) {
+                barrel.customName(Msg.item("<dark_red>Зламана пастка"));
+                ensureDisplay(b);
+                w.playSound(b.getLocation().add(0.5, 0.5, 0.5), Sound.ENTITY_ITEM_BREAK, 1f, 0.7f);
+            }
+            barrel.update(); // не знімок: лише позначає блок зміненим, щоб усе збереглося
         }
     }
 
@@ -438,13 +483,13 @@ public final class FishingModule extends Module {
         if (d == null) {
             String k = locKey(b);
             d = b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, x -> {
-                x.setItemStack(ResourcePack.displayItem("fish_trap"));
                 x.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                 x.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(1, 1, 1), new AxisAngle4f()));
                 x.setPersistent(true);
                 x.getPersistentDataContainer().set(trapDisplayKey, PersistentDataType.STRING, k);
             });
         }
+        d.setItemStack(ResourcePack.displayItem(b.getState(false) instanceof Barrel barrel && broken(barrel) ? "fish_trap_broken" : "fish_trap"));
         // модель стоїть усередині непрозорого блоку — освітлення беремо з блоку над пасткою
         int bl = 0, sl = 0;
         for (BlockFace f : new BlockFace[]{BlockFace.UP, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {

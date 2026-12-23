@@ -419,6 +419,48 @@ files['assets/khutir/models/fishing/trap.json'] = jdump(trap_model)
 model_item('fishing:trap', 'fishing/trap')
 model_item('display:fish_trap', 'fishing/trap')
 
+# Зламана пастка: бочка під нею непрозора, тож діри намальовані темним на власній текстурі плетива.
+def broken_wicker(holes, seed):
+    import random
+    rr = random.Random(seed)
+    im = Image.new('RGBA', (16, 16))
+    for y in range(16):
+        for x in range(16):
+            c = ['#8f8248', '#a5964f', '#978a4a', '#6f6538'][x % 4]
+            if y in (4, 11): c = '#6b5a34'
+            if rr.random() < 0.12: c = '#5f6b3a'                 # водорості
+            im.putpixel((x, y), hexc(c))
+    for (x0, y0, rows) in holes:
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch != '.': im.putpixel((x0 + x, y0 + y), hexc({'#': '#17120c', 'o': '#2b2116', 'e': '#d0c27a'}[ch]))
+    return im
+add_texture('block/trap_broken_a', broken_wicker([(3, 3, ['.e.#e.#...', 'e#.##.##e.', '##e####o#.', '#o####oo##', '.####oo##e', 'e##o####e.', '.#e###.#..', '.e.##e.e..', '...#......'])], 1))
+add_texture('block/trap_broken_b', broken_wicker([(8, 7, ['.e#.e.', '##o#.e', '#oo##.', 'e#o##.', '.##e#.', '.e#...']), (2, 2, ['e#.', '##e', '.#.'])], 2))
+broken = [cube((-E, -E, -E), (16 + E, 16 + E, 16 + E), {'north': 'wa', 'south': 'wa', 'east': 'wb', 'west': 'wb', 'up': 'wa', 'down': 'frame'}, full=True)]
+for (x, z, top) in ((-0.4, -0.4, 16.3), (14.4, -0.4, 6.0), (-0.4, 14.4, 9.5), (14.4, 14.4, 16.3)):      # два стояки обламані
+    broken.append(cube((x, -0.3, z), (x + 2, top, z + 2), 'frame', 1))
+broken += [
+    cube((-0.3, -0.25, -0.3), (16.3, 1.3, 1.1), 'frame', 1), cube((-0.3, -0.25, 14.9), (16.3, 1.3, 16.3), 'frame', 1),
+    cube((-0.3, -0.25, 1.1), (1.1, 1.3, 14.9), 'frame', 1), cube((14.9, -0.25, 1.1), (16.3, 1.3, 14.9), 'frame', 1),
+    cube((1.5, 14.6, -0.3), (8.2, 16.2, 1.1), 'frame', 1), cube((14.9, 14.6, 5.5), (16.3, 16.2, 14.6), 'frame', 1),  # уламки верхнього обруча
+    cube((-0.3, 14.6, 1.5), (1.1, 16.2, 6.8), 'frame', 1),
+]
+def tilt(el, axis, angle, origin):
+    el['rotation'] = {'origin': list(origin), 'axis': axis, 'angle': angle}
+    return el
+broken += [
+    tilt(cube((4.5, 16.4, 5.0), (11.5, 17.4, 12.0), 'frame', 1), 'x', 22.5, (8, 16.4, 12)),     # лійка відірвалась
+    tilt(cube((5.5, 16.5, 6.0), (10.5, 17.5, 11.0), 'hole', full=True), 'x', 22.5, (8, 16.4, 12)),
+    tilt(cube((6.0, 9.6, -1.1), (16.0, 11.0, -0.4), 'frame', 1), 'z', -22.5, (7, 10, -1)),      # обруч звисає
+    tilt(cube((-1.1, 3.0, 6.0), (-0.4, 13.0, 7.3), 'frame', 1), 'x', 22.5, (-1, 8, 7)),
+    cube((11.9, 16.2, 2.8), (12.6, 16.9, 7.0), 'rope', 1),                                      # поплавець лежить
+    cube((10.8, 16.2, -0.2), (13.6, 18.9, 1.3), 'float_w', full=True), cube((10.8, 16.2, 1.3), (13.6, 18.9, 2.8), 'float_r', full=True),
+]
+files['assets/khutir/models/fishing/trap_broken.json'] = jdump({**trap_model, 'elements': broken,
+    'textures': {**trap_model['textures'], 'wa': 'khutir:block/trap_broken_a', 'wb': 'khutir:block/trap_broken_b'}})
+model_item('display:fish_trap_broken', 'fishing/trap_broken')
+
 # ═══════════════════ Годівниця ═══════════════════
 # Низьке корито: довге вздовж X, висота 9 з 16. Стоїть усередині невидимого BARRIER.
 def trough_model(full):

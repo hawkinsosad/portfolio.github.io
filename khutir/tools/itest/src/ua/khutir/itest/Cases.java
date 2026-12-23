@@ -290,7 +290,7 @@ final class Cases {
                 Block h = b.getRelative(0, 1, 0); h.setType(Material.HOPPER); ((org.bukkit.block.Hopper) h.getState(false)).getInventory().addItem(ItemStack.of(Material.WHEAT, 7)); });
             t.ticks(125);
             t.run(() -> { f.getChunk().removePluginChunkTicket(t); p.bukkit().teleport(w.getSpawnLocation().add(-500, 60, 0)); p.bukkit().setGravity(false); });
-            t.ticks(400);
+            for (int i = 0; i < 40 && t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)); i++) t.ticks(50);
             check(!t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)), "чанк не вивантажився");
             t.run(() -> { p.bukkit().setGravity(true); p.bukkit().teleport(f.getLocation().add(.5, 1, 2.5)); });
             t.ticks(60);
@@ -346,7 +346,7 @@ final class Cases {
         t.test("усе лишається після вивантаження чанка", f -> {
             t.run(() -> { t.hand("travel:signpost"); p.useOn(f, BlockFace.UP); t.hand(ITest.named(Material.COMPASS, "Дім")); p.use(t.box(f, "signpost"));
                 f.getChunk().removePluginChunkTicket(t); p.bukkit().teleport(w.getSpawnLocation().add(-500, 60, 0)); p.bukkit().setGravity(false); });
-            t.ticks(400);
+            for (int i = 0; i < 40 && t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)); i++) t.ticks(50);
             check(!t.sync(() -> f.getWorld().isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)), "чанк не вивантажився");
             t.run(() -> { p.bukkit().setGravity(true); p.bukkit().teleport(f.getLocation().add(.5, 1, 2.5)); });
             t.ticks(60);
@@ -625,17 +625,33 @@ final class Cases {
             t.run(() -> { int d = 0; for (Item i : w.getNearbyEntitiesByType(Item.class, h.getLocation(), 12)) if (i.getItemStack().getType() == Material.DIAMOND) d += i.getItemStack().getAmount(); check(d == 7, "діамантів " + d); });
         });
 
-        t.test("пастка: ловить у воді, випадає пасткою", f -> {
-            t.run(() -> { t.hand("fishing:trap"); p.useOn(f, BlockFace.UP);
-                Block b = f.getRelative(0, 1, 0); check(b.getType() == Material.BARREL, "не поставилась");
-                b.getRelative(1, 0, 0).setType(Material.WATER, false); b.getRelative(-1, 0, 0).setType(Material.WATER, false);
-                plugin().getConfig().set("fishing.trap-catch-chance", 1.0);
-                var fm = plugin().modules().active(ua.khutir.fishing.FishingModule.class);
-                try { var m = fm.getClass().getDeclaredMethod("trapTick"); m.setAccessible(true); for (int i = 0; i < 200; i++) m.invoke(fm); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
-                check(!((Barrel) b.getState(false)).getInventory().isEmpty(), "нічого не зловила");
-                p.bukkit().breakBlock(b); });
-            t.ticks(2);
-            t.run(() -> check(w.getNearbyEntitiesByType(Item.class, f.getLocation(), 5).stream().anyMatch(i -> CustomItems.is(i.getItemStack(), "fishing:trap")), "випала не пастка"));
+        t.test("пастка: 15 предметів — і зламана, улов лишається, знос не обнуляється", f -> {
+            Block b = f.getRelative(0, 1, 0); int[] n = {0}; Object old = plugin().getConfig().get("fishing.trap-catch-chance");
+            Runnable tick = () -> { try { var fm = plugin().modules().active(ua.khutir.fishing.FishingModule.class); var m = fm.getClass().getDeclaredMethod("trapTick"); m.setAccessible(true); m.invoke(fm); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } };
+            java.util.function.IntSupplier count = () -> { int c = 0; for (ItemStack i : ((Barrel) b.getState(false)).getInventory()) if (i != null) c += i.getAmount(); return c; };
+            java.util.function.Supplier<String> look = () -> ITest.model(w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(.5, .5, .5), .6).iterator().next());
+            java.util.function.Supplier<List<ItemStack>> drops = () -> w.getNearbyEntitiesByType(Item.class, b.getLocation(), 5).stream().map(Item::getItemStack).toList();
+            try {
+                t.run(() -> { plugin().getConfig().set("fishing.trap-catch-chance", 1.0); t.hand("fishing:trap"); p.useOn(f, BlockFace.UP); check(b.getType() == Material.BARREL, "не поставилась");
+                    b.getRelative(1, 0, 0).setType(Material.WATER, false); b.getRelative(-1, 0, 0).setType(Material.WATER, false);
+                    for (int i = 0; i < 6; i++) tick.run(); check(count.getAsInt() == 6 && look.get().endsWith("/fish_trap"), "після 6: " + count.getAsInt() + " " + look.get());
+                    p.bukkit().setGameMode(GameMode.SURVIVAL); p.bukkit().breakBlock(b); });
+                t.ticks(2);
+                t.run(() -> { ItemStack used = drops.get().stream().filter(i -> CustomItems.is(i, "fishing:trap")).findFirst().orElse(null); check(used != null, "випала не пастка");
+                    w.getNearbyEntitiesByType(Item.class, b.getLocation(), 6).forEach(Entity::remove); p.bukkit().getInventory().clear(); t.hand(used); p.useOn(f, BlockFace.UP);
+                    for (int i = 0; i < 40; i++) tick.run();
+                    check(count.getAsInt() == 9, "знос обнулився або ловить далі: " + count.getAsInt()); check(look.get().endsWith("fish_trap_broken"), "вигляд " + look.get());
+                    check(drops.get().isEmpty(), "улов випав"); p.bukkit().breakBlock(b); check(b.getType() == Material.BARREL && count.getAsInt() == 9 && p.heard("Спершу забери"), "ламається з уловом"); });
+                // стан переживає вивантаження чанка
+                t.run(() -> { f.getChunk().removePluginChunkTicket(t); p.bukkit().setGravity(false); p.bukkit().teleport(w.getSpawnLocation().add(-500, 60, 0)); });
+                for (int i = 0; i < 40 && t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)); i++) t.ticks(50); check(!t.sync(() -> w.isChunkLoaded(f.getX() >> 4, f.getZ() >> 4)), "чанк не вивантажився");
+                t.run(() -> { p.bukkit().setGravity(true); p.bukkit().teleport(f.getLocation().add(.5, 1, 2.5)); }); t.ticks(60);
+                t.run(() -> { tick.run(); check(count.getAsInt() == 9 && look.get().endsWith("fish_trap_broken"), "після чанка: " + count.getAsInt() + " " + look.get());
+                    ((Barrel) b.getState(false)).getInventory().clear(); p.bukkit().breakBlock(b); check(b.getType() != Material.BARREL, "порожня не ламається"); });
+                t.ticks(2);
+                t.run(() -> { check(drops.get().stream().noneMatch(i -> i.getType() == Material.BARREL) && drops.get().stream().anyMatch(i -> i.getType() == Material.STICK), "випало: " + drops.get());
+                    check(w.getNearbyEntitiesByType(ItemDisplay.class, b.getLocation(), 2).isEmpty(), "модель лишилась"); });
+            } finally { t.run(() -> plugin().getConfig().set("fishing.trap-catch-chance", old)); }
         });
 
         t.test("зомбі кличуть підмогу", f -> t.run(() -> {

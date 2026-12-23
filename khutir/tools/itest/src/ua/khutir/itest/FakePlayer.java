@@ -138,5 +138,9 @@ final class FakePlayer {
 
     boolean heard(String part) { return chat.stream().anyMatch(s -> s.contains(part)); }
 
-    void quit() { nms.connection.disconnect(net.minecraft.network.chat.Component.literal("bye")); }
+    /** Фальшиве з'єднання сервер не тікає, тож про розрив повідомляємо самі — інакше гравець лишається у світі й тримає чанки. */
+    void quit() {
+        nms.connection.onDisconnect(new net.minecraft.network.DisconnectionDetails(net.minecraft.network.chat.Component.literal("bye")));
+        if (Bukkit.getPlayer(nms.getUUID()) != null) throw new AssertionError("гравець не вийшов: " + nms.getUUID());
+    }
 }
