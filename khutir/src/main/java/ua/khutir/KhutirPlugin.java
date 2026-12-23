@@ -28,6 +28,8 @@ public final class KhutirPlugin extends JavaPlugin implements TabCompleter {
             core.get().set("epoch", System.currentTimeMillis());
             core.save();
         }
+        updateDefault(core, "horses.cart.slowdown", 0.30, 0.20);
+        updateDefault(core, "trough.radius", 6, 10);
         Time.configure(getConfig().getString("timezone", "Europe/Kyiv"), core.get().getLong("epoch"));
         Msg.load(getConfig());
         History.init(this);
@@ -48,6 +50,20 @@ public final class KhutirPlugin extends JavaPlugin implements TabCompleter {
         }
         long on = modules.all().stream().filter(Module::active).count();
         getLogger().info("Хутір увімкнено: " + on + "/" + modules.all().size() + " модулів.");
+    }
+
+    /** Один раз підтягує нове стандартне значення в уже створений config.yml, якщо адмін старе не змінював. */
+    private void updateDefault(DataStore core, String path, double old, double now) {
+        String flag = "updated." + path.replace('.', '_');
+        if (core.get().getBoolean(flag)) return;
+        if (getConfig().isSet(path) && Math.abs(getConfig().getDouble(path) - old) < 1e-9) {
+            if (getConfig().isInt(path)) getConfig().set(path, (int) now);
+            else getConfig().set(path, now);
+            saveConfig();
+            getLogger().info("Оновлено налаштування " + path + ": " + old + " → " + now);
+        }
+        core.get().set(flag, true);
+        core.save();
     }
 
     private void startModules() {

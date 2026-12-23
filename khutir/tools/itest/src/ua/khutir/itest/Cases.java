@@ -489,6 +489,18 @@ final class Cases {
             t.run(() -> check(!l[0].isValid() && w.getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 6).isEmpty(), "модель лишилась"));
         });
 
+        t.test("шалкер на коні: стоїть на крупі з ременями; віз сповільнює на 20%", f -> {
+            Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.setRotation(0, 0); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
+            t.run(() -> { t.hand(ItemStack.of(Material.PINK_SHULKER_BOX)); p.use(h); });
+            t.ticks(20);
+            t.run(() -> { var ds = w.getNearbyEntitiesByType(ItemDisplay.class, h.getLocation(), 4); check(ds.size() == 2, "моделей " + ds.size());
+                for (ItemDisplay d : ds) check(Math.abs(d.getLocation().getY() - h.getLocation().getY() - 1.74) < .02 && d.getLocation().getZ() < h.getLocation().getZ() - .5, "не на крупі");
+                check(ds.stream().anyMatch(d -> d.getItemStack().getType() == Material.PINK_SHULKER_BOX), "немає шалкера"); h.remove(); });
+            Horse c = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); ua.khutir.horse.HorseData.setTrait(x, ua.khutir.horse.Trait.BRAVE); }));
+            t.run(() -> { var a = c.getAttribute(org.bukkit.attribute.Attribute.MOVEMENT_SPEED); double before = a.getValue(); t.hand(CustomItems.ids().stream().filter(i -> i.contains("cart")).findFirst().orElseThrow()); p.use(c);
+                check(Math.abs(a.getValue() / before - .8) < .001, "швидкість ×" + a.getValue() / before); });
+        });
+
         t.test("сумки: речі не губляться", f -> {
             Horse h = t.sync(() -> w.spawn(f.getLocation().add(.5, 1, .5), Horse.class, x -> { x.setAdult(); x.setTamed(true); x.setOwner(p.bukkit()); x.setAI(false); x.getInventory().setSaddle(ItemStack.of(Material.SADDLE)); }));
             t.run(() -> { t.hand(ItemStack.of(Material.CHEST)); p.use(h); check(ua.khutir.horse.HorseData.bagCount(h) == 1, "сумка: " + p.chat); });

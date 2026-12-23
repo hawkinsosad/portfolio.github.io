@@ -84,7 +84,7 @@ public final class HorseStats {
 
         setAdd(h, Attribute.ARMOR, Keys.MOD_ARMOR, type == HorseshoeType.IRON ? shoes.cfg(type).getDouble("armor", 2) : 0);
         boolean cart = HorseData.hasCart(h);
-        set(h, Attribute.MOVEMENT_SPEED, Keys.MOD_CART, cart ? -cfg().getDouble("horses.cart.slowdown", 0.3) : 0);
+        set(h, Attribute.MOVEMENT_SPEED, Keys.MOD_CART, cart ? -cfg().getDouble("horses.cart.slowdown", 0.2) : 0);
         // З возом кінь не стрибає; інакше — бонус золотих підков
         set(h, Attribute.JUMP_STRENGTH, Keys.MOD_JUMP, cart ? -1.0
                 : type == HorseshoeType.GOLD ? shoes.cfg(type).getDouble("jump-bonus", 0.15) : 0);

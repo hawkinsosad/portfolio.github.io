@@ -135,7 +135,11 @@ public final class HorseVisuals {
             if (bags >= 2) list.add(new Part(ItemStack.of(Material.CHEST), 0.5, 0.95, -0.25, 0.42f));
         }
         ItemStack sh = HorseData.shulker(h);
-        if (sh != null) list.add(new Part(ItemStack.of(sh.getType()), 0, 1.35, -0.6, 0.5f));
+        if (sh != null) {
+            // стоїть на крупі за сідлом (верх спини коня — 1.44), притягнутий ременями
+            list.add(new Part(ItemStack.of(sh.getType()), 0, 1.74, -0.57, 0.5f, 0.5f, 0.5f, true, false));
+            if (pack) list.add(new Part(ResourcePack.displayItem("shulker_rack"), 0, 1.74, -0.57, 1f, 1f, 1f, true, false));
+        }
         Material lantern = HorseData.lantern(h);
         if (lantern != null) {
             if (lanternModel(lantern) != null) list.add(new Part(ResourcePack.displayItem("lantern_bracket"), LANTERN_RIGHT, LANTERN_UP, LANTERN_FORWARD, 1f, 1f, 1f, true, false));

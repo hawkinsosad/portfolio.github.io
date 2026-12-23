@@ -64,7 +64,7 @@ public final class HorseModule extends Module {
         CustomItems.register(HorseListener.CART_ID, () -> CustomItems.build(Material.IRON_NUGGET, HorseListener.CART_ID,
                 "<gold>Віз", "chest_minecart", 1, List.of(
                         "<gray>54 слоти для вантажу",
-                        "<red>Кінь повільніший на 30% і не стрибає",
+                        "<red>Кінь повільніший на 20% і не стрибає",
                         "",
                         "<dark_gray>ПКМ по осідланому коню — запрягти",
                         "<dark_gray>Клік по возу — відкрити")));

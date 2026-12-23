@@ -895,6 +895,26 @@ for l_ in ('lantern', 'soul_lantern', 'copper_lantern', 'exposed_copper_lantern'
     files[f'assets/khutir/models/horse/{l_}.json'] = lantern_model(f'minecraft:block/{l_}')
     model_item(f'display:horse_{l_}', f'horse/{l_}')
 
+# ═══════════════════ Кріплення шалкера на крупі ═══════════════════
+# Центр (8, 8, 8) = центр шалкера; сам він займає 4…12 (півблока). Круп коня — на y≈3.2, боки — x≈2.5 і 13.5.
+rack = [
+    cube((3, 3.1, 3.4), (13, 4, 12.6), 'pad', 1),                                   # підкладка
+    cube((4.4, 3.4, 0.6), (5.4, 3.9, 3.4), 'strap', 1), cube((10.6, 3.4, 0.6), (11.6, 3.9, 3.4), 'strap', 1),  # ремінці до сідла
+]
+for z in (5.0, 9.6):
+    rack += [
+        cube((3.7, 12, z), (12.3, 12.35, z + 1.4), 'strap', 1),                     # поверх шалкера
+        cube((3.65, 3.4, z), (4, 12.35, z + 1.4), 'strap', 1), cube((12, 3.4, z), (12.35, 12.35, z + 1.4), 'strap', 1),
+        cube((2.1, 3.3, z), (4, 3.7, z + 1.4), 'strap', 1), cube((12, 3.3, z), (13.9, 3.7, z + 1.4), 'strap', 1),
+        cube((2.1, -1.5, z), (2.5, 3.7, z + 1.4), 'strap', 1), cube((13.5, -1.5, z), (13.9, 3.7, z + 1.4), 'strap', 1),  # на боки коня
+        cube((3.4, 6.4, z - 0.2), (3.7, 8, z + 1.6), 'buckle', 1), cube((12.3, 6.4, z - 0.2), (12.6, 8, z + 1.6), 'buckle', 1),
+    ]
+files['assets/khutir/models/horse/shulker_rack.json'] = jdump({
+    'textures': {'pad': 'minecraft:block/brown_wool', 'strap': 'minecraft:block/stripped_dark_oak_log',
+                 'buckle': 'minecraft:block/gold_block', 'particle': 'minecraft:block/brown_wool'},
+    'elements': rack})
+model_item('display:shulker_rack', 'horse/shulker_rack')
+
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',
