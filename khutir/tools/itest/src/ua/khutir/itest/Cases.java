@@ -301,59 +301,6 @@ final class Cases {
             t.run(() -> check(t.box(f, "trough") == null && b.getType().isAir(), "висить у повітрі"));
         });
 
-        t.test("вітрило: щогла з човном, команда, зняти", f -> {
-            Boat[] boat = new Boat[1];
-            t.run(() -> { boat[0] = w.spawn(f.getLocation().add(.5, 1, .5), org.bukkit.entity.boat.OakBoat.class); t.hand(ItemStack.of(Material.RED_BANNER)); p.use(boat[0]); });
-            t.ticks(6);
-            java.util.function.Supplier<List<ItemDisplay>> sail = () -> List.copyOf(w.getNearbyEntitiesByType(ItemDisplay.class, boat[0].getLocation(), 5));
-            t.run(() -> { check(sail.get().size() == 2, "частин " + sail.get().size()); check(t.count(Material.RED_BANNER) == 0, "прапор не зник");
-                check(boat[0].addPassenger(p.bukkit()), "не сів"); });
-            t.ticks(6);
-            t.run(() -> { boat[0].setRotation(77, 0); });
-            t.ticks(6);
-            t.run(() -> { check(p.bukkit().getPassengers().size() == 2, "щогла не на гравці: " + p.bukkit().getPassengers());
-                for (Entity e : p.bukkit().getPassengers()) {
-                    check(Math.abs(e.getLocation().getYaw() - boat[0].getLocation().getYaw()) < 2, "кут " + e.getLocation().getYaw() + " / " + boat[0].getLocation().getYaw());
-                    ItemDisplay d = (ItemDisplay) e; var tr = d.getTransformation(); double low = d.getLocation().getY() + tr.getTranslation().y() - tr.getScale().y() / 2 - boat[0].getLocation().getY();
-                    check(Math.abs(low - (tr.getScale().y() > 1.5 ? .1 : .72)) < .06, "висота над човном " + low);
-                    check(Math.abs(tr.getTranslation().z() + .97) < .06, "зсув " + tr.getTranslation());
-                }
-                p.nms.connection.handleChatCommand(new net.minecraft.network.protocol.game.ServerboundChatCommandPacket("season")); });
-            t.ticks(6);
-            t.run(() -> check(p.bukkit().getPassengers().isEmpty(), "щогла заважає телепорту"));
-            t.ticks(150);
-            t.run(() -> { check(p.bukkit().getPassengers().size() == 2, "щогла не повернулась"); p.bukkit().leaveVehicle(); });
-            t.ticks(6);
-            t.run(() -> { check(p.bukkit().getPassengers().isEmpty(), "щогла пішла за гравцем");
-                for (ItemDisplay d : sail.get()) check(d.getLocation().distance(boat[0].getLocation()) < .1, "щогла не на човні");
-                t.hand(ItemStack.of(Material.SHEARS)); p.use(boat[0]); });
-            t.ticks(4);
-            t.run(() -> { check(sail.get().isEmpty() && t.count(Material.RED_BANNER) == 1, "не знялось"); boat[0].remove(); });
-        });
-
-        t.test("вітрило: вітер штовхає на прямій і не смикає на повороті", f -> {
-            Boat[] boat = new Boat[1]; double[] at = new double[2]; int fy = f.getY();
-            t.run(() -> { for (int z = -4; z <= 75; z++) { w.getChunkAt(f.getX() >> 4, (f.getZ() + z) >> 4).addPluginChunkTicket(t); for (int x = -4; x <= 4; x++) f.getRelative(x, 0, z).setType(Material.WATER, false); }
-                boat[0] = w.spawn(f.getLocation().add(.5, .6, .5), org.bukkit.entity.boat.OakBoat.class); at[0] = boat[0].getZ();
-                t.hand(ItemStack.of(Material.WHITE_BANNER)); p.use(boat[0]); boat[0].addPassenger(p.bukkit());
-                try { var m = plugin().modules().active(ua.khutir.travel.SailsModule.class); var a = m.getClass().getDeclaredField("windAngle"); a.setAccessible(true); a.setDouble(m, 0); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } });
-            t.ticks(20);
-            int[] pushed = new int[2], n = {0}; double[] top = {0}; float[] yaw = {0};
-            // рухаємо човен рівно раз на тік, як клієнт: 90 тіків прямо, далі поворот
-            var task = t.sync(() -> Bukkit.getScheduler().runTaskTimer(t, () -> {
-                double v = Math.hypot(boat[0].getVelocity().getX(), boat[0].getVelocity().getZ());
-                if (v > .3) { if (n[0] < 92) { pushed[0]++; top[0] = Math.max(top[0], v); } else if (n[0] > 96) pushed[1]++; }
-                n[0]++; if (n[0] > 90) yaw[0] += 3;
-                p.nms.connection.handlePlayerInput(new net.minecraft.network.protocol.game.ServerboundPlayerInputPacket(new net.minecraft.world.entity.player.Input(true, false, false, false, false, false, false)));
-                boat[0].setVelocity(new org.bukkit.util.Vector()); double r = Math.toRadians(yaw[0]);
-                ((org.bukkit.craftbukkit.entity.CraftEntity) boat[0]).getHandle().absSnapTo(boat[0].getX() - .4 * Math.sin(r), fy + .5, boat[0].getZ() + .4 * Math.cos(r), yaw[0], 0);
-            }, 1, 1));
-            t.ticks(130);
-            t.run(() -> { task.cancel(); boat[0].remove();
-                String r = "поштовхів " + pushed[0] + ", найбільше " + top[0] + ", на повороті " + pushed[1]; Bukkit.getLogger().info("[itest] вітер: " + r);
-                check(pushed[0] > 5 && top[0] > .4 && top[0] < .56 && pushed[1] == 0, r); });
-        });
-
         t.test("корабель Енду: капітан, ключ, елітри", f -> {
             World end = t.sync(() -> { World e = Bukkit.getWorld("world_the_end"); return e != null ? e : Bukkit.getWorlds().stream().filter(x -> x.getEnvironment() == World.Environment.THE_END).findFirst().orElseThrow(); });
             Location o = new Location(end, 5000, 120, 5000); ItemFrame[] fr = new ItemFrame[1]; WitherSkeleton[] cap = new WitherSkeleton[1];

@@ -831,21 +831,6 @@ files['assets/khutir/models/horse/shulker_rack.json'] = jdump({
     'elements': rack})
 model_item('display:shulker_rack', 'horse/shulker_rack')
 
-# ═══════════════════ Щогла вітрила ═══════════════════
-# Плагін показує в масштабі 2 (1 піксель = 1/8 блока). Стоїть на кормі: −Z — ніс човна. Прапор висить позаду (+Z).
-files['assets/khutir/models/travel/sail_mast.json'] = jdump({
-    'textures': {'wood': 'minecraft:block/stripped_spruce_log', 'dark': 'minecraft:block/stripped_dark_oak_log',
-                 'iron': 'minecraft:block/anvil', 'particle': 'minecraft:block/stripped_spruce_log'},
-    'elements': [
-        cube((7.3, 0, 7.3), (8.7, 24.6, 8.7), 'wood', 1),          # щогла
-        cube((6.9, 0.9, 6.9), (9.1, 1.7, 9.1), 'iron', 1), cube((6.9, 3.1, 6.9), (9.1, 3.9, 9.1), 'iron', 1),  # обручі
-        cube((6.4, 1.1, 5.6), (9.6, 3.7, 7.4), 'dark', 1),         # колодка до корми
-        cube((3.1, 22.9, 7.45), (12.9, 23.9, 8.75), 'wood', 1),      # рея
-        cube((2.8, 22.7, 7.25), (3.4, 24.1, 8.95), 'dark', 1), cube((12.6, 22.7, 7.25), (13.2, 24.1, 8.95), 'dark', 1),
-        cube((7.0, 24.6, 7.0), (9.0, 25.4, 9.0), 'dark', 1),
-    ]})
-model_item('display:sail_mast', 'travel/sail_mast')
-
 # ═══════════════════ pack.mcmeta + іконка ═══════════════════
 files['pack.mcmeta'] = jdump({'pack': {
     'description': '§6Хутір §7— текстури та моделі сервера',

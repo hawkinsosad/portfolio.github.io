@@ -36,7 +36,7 @@ mvn package   # потрібен JDK 25
 **Не запускай у папці свого сервера** — скрипт стирає `plugins/Khutir` і змінює час у світі.
 
 ## Модулі (id у config.yml)
-horses, mail, seasons, market, apprentice, fishing, bees, trails, sails,
+horses, mail, seasons, market, apprentice, fishing, bees, trails,
 anvil, item-history, smart-mobs, mob-tactics, hordes, blood-moon, dragon, end-ships, history-book, goals, gossip,
 treasure-maps, growing-villages, caravans, trough, jars, signposts, notice-board, cards
 
@@ -158,7 +158,6 @@ _Теплиці (під дахом) зима не зачіпає._
 
 # 🛤️ Подорожі
 **Стежки** — там, де часто ходять (і їздять), трава перетворюється на **стежку**. Присядь (Shift) — не топчеш.
-**⛵ Вітрила** — клікни **прапором** по човну: на кормі з'явиться щогла з твоїм прапором. Пливеш рівно за вітром — швидше, проти вітру — трохи повільніше. У дощ і грозу вітер сильніший. Зняти — ножицями.
 
 # ⚒️ Предмети
 **Ковадло** — більше ніякого «Too expensive»: ціна максимум **30 рівнів**.

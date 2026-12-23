@@ -20,7 +20,6 @@ final class Modules {
         m.add(new ua.khutir.decor.JarsModule(p));
         m.add(new ua.khutir.games.CardsModule(p));
         m.add(new ua.khutir.travel.TrailsModule(p));
-        m.add(new ua.khutir.travel.SailsModule(p));
         m.add(new ua.khutir.travel.SignpostsModule(p));
         m.add(new ua.khutir.items.AnvilModule(p));
         m.add(new ua.khutir.items.ItemHistoryModule(p));

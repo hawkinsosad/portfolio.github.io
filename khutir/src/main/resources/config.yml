@@ -154,12 +154,6 @@ trails:
   enabled: true
   steps-to-path: 40    # кроків по траві, щоб з'явилась стежка (Shift — не топче)
 
-# ── Вітрила на човнах ──
-sails:
-  enabled: true
-  max-speed: 0.55      # за вітром (звичайний човен — 0.4)
-  min-speed: 0.33      # проти вітру
-
 # ── Ковадло без «Too expensive» ──
 anvil:
   enabled: true
